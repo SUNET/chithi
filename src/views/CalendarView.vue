@@ -14,7 +14,7 @@ import {
   chooseRescheduleScope, confirmCalendarAction,
 } from "@/lib/calendar-action-confirmation";
 import * as api from "@/lib/tauri";
-import { addCalendarDays, calendarDay, eventOccursOnDay, monthGridDays, parseCalendarDay } from "@/lib/calendar-days";
+import { addCalendarDays, calendarDay, eventOccursOnDay, isoWeekNumber, monthGridDays, parseCalendarDay } from "@/lib/calendar-days";
 import { getDateInTimezone, getHourInTimezone, getMinutesInTimezone, startOfDayUTC } from "@/lib/datetime";
 import { useUiStore } from "@/stores/ui";
 import CalendarSidebar from "@/components/calendar/CalendarSidebar.vue";
@@ -33,6 +33,14 @@ const accountsStore = useAccountsStore();
 const platformStore = usePlatformStore();
 const uiStore = useUiStore();
 const { isMobile } = storeToRefs(platformStore);
+const MOBILE_WEEK_START = 0;
+const headerWeekNumber = computed(() => {
+  const mode = calendarStore.displayViewMode;
+  if (!uiStore.showWeekNumbers || mode === "month") return null;
+  const date = parseCalendarDay(calendarStore.displayDate);
+  if (mode === "day") return isoWeekNumber(date);
+  return isoWeekNumber(date, isMobile.value ? MOBILE_WEEK_START : uiStore.weekStartDay);
+});
 const showEventForm = ref(false);
 const newEventStart = ref("");
 let selectionVersion = 0;
@@ -79,7 +87,7 @@ function weekStart(d: Date): Date {
   // Reset to start of day
   start.setHours(0, 0, 0, 0);
   const day = start.getDay();
-  start.setDate(start.getDate() - day); // Sunday start — matches desktop
+  start.setDate(start.getDate() - (day - MOBILE_WEEK_START + 7) % 7);
   return start;
 }
 
@@ -160,7 +168,7 @@ interface MonthCell {
 const monthCells = computed<MonthCell[]>(() => {
   const anchor = parseCalendarDay(calendarStore.displayDate);
   const monthIdx = anchor.getMonth();
-  return monthGridDays(calendarStore.displayDate, 0, true).map((d) => {
+  return monthGridDays(calendarStore.displayDate, MOBILE_WEEK_START, true).map((d) => {
     const dayEvents = calendarStore.visibleEvents.filter((ev) =>
       eventOccursOnDay(ev, calendarDay(d), uiStore.displayTimezone));
     return {
@@ -452,6 +460,10 @@ onMounted(() => {
   <!-- Mobile: Day (default) / Week / Month -->
   <div v-if="isMobile" class="calendar-view mobile">
     <MobileAppBar :title="mobileHeader">
+      <template v-if="headerWeekNumber !== null" #title>
+        <div class="mobile-calendar-date">{{ mobileHeader }}</div>
+        <div class="calendar-week-label">Week {{ headerWeekNumber }}</div>
+      </template>
       <template #leading>
         <MobileIconButton aria-label="Today" @click="calendarStore.goToday()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
@@ -634,31 +646,40 @@ onMounted(() => {
     </div>
 
     <!-- MONTH VIEW -->
-    <div v-else class="month-view" :inert="calendarStore.navigationPending">
+    <div
+      v-else
+      class="month-view"
+      :class="{ 'show-week-numbers': uiStore.showWeekNumbers }"
+      :inert="calendarStore.navigationPending"
+    >
       <div class="month-dow">
+        <span v-if="uiStore.showWeekNumbers">Week</span>
         <span v-for="d in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']" :key="d">{{ d }}</span>
       </div>
       <div class="month-grid">
-        <button
-          v-for="cell in monthCells"
-          :key="calendarDay(cell.date)"
-          class="month-cell"
-          :class="{
-            'not-in-month': !cell.inMonth,
-            today: isToday(cell.date),
-          }"
-          @click="jumpToDay(cell.date)"
-        >
-          <span class="month-date-pill">{{ cell.date.getDate() }}</span>
-          <span
-            v-for="ev in cell.events.slice(0, 3)"
-            :key="ev.id"
-            class="month-event-strip"
-            :style="{ background: calendarColor(ev) }"
-            :title="ev.title"
-          />
-          <span v-if="cell.events.length > 3" class="month-more">+{{ cell.events.length - 3 }}</span>
-        </button>
+        <template v-for="(cell, index) in monthCells" :key="calendarDay(cell.date)">
+          <span v-if="uiStore.showWeekNumbers && index % 7 === 0" class="month-week-number">
+            {{ isoWeekNumber(cell.date, MOBILE_WEEK_START) }}
+          </span>
+          <button
+            class="month-cell"
+            :class="{
+              'not-in-month': !cell.inMonth,
+              today: isToday(cell.date),
+            }"
+            @click="jumpToDay(cell.date)"
+          >
+            <span class="month-date-pill">{{ cell.date.getDate() }}</span>
+            <span
+              v-for="ev in cell.events.slice(0, 3)"
+              :key="ev.id"
+              class="month-event-strip"
+              :style="{ background: calendarColor(ev) }"
+              :title="ev.title"
+            />
+            <span v-if="cell.events.length > 3" class="month-more">+{{ cell.events.length - 3 }}</span>
+          </button>
+        </template>
       </div>
       <div class="month-today">
         <div class="month-today-label">Today</div>
@@ -700,6 +721,7 @@ onMounted(() => {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
           </button>
           <span class="current-date">{{ formatCurrentDate() }}</span>
+          <span v-if="headerWeekNumber !== null" class="calendar-week-label">Week {{ headerWeekNumber }}</span>
         </div>
         <div class="toolbar-right">
           <div class="view-toggle">
@@ -845,6 +867,19 @@ onMounted(() => {
   font-weight: 500;
   color: var(--color-text);
   margin-left: 4px;
+}
+
+.calendar-week-label {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+
+.mobile-calendar-date {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .view-toggle {
@@ -1189,6 +1224,19 @@ onMounted(() => {
   min-height: 52vh;
   gap: 1px;
   background: var(--color-border);
+}
+
+.show-week-numbers :is(.month-dow, .month-grid) {
+  grid-template-columns: 32px repeat(7, minmax(0, 1fr));
+  column-gap: 1px;
+}
+
+.month-week-number {
+  padding-top: 6px;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  text-align: center;
 }
 
 .month-cell {

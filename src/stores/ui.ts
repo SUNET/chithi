@@ -79,6 +79,7 @@ export const useUiStore = defineStore("ui", () => {
       return VALID_WEEK_STARTS.includes(stored) ? stored : 0;
     })(),
   );
+  const showWeekNumbers = ref(localStorage.getItem("chithi-show-week-numbers") !== "false");
 
   const storedTimezone = localStorage.getItem("chithi-display-timezone");
   const displayTimezone = ref<string>(storedTimezone || "UTC");
@@ -137,6 +138,11 @@ export const useUiStore = defineStore("ui", () => {
     if (!VALID_WEEK_STARTS.includes(day)) return;
     weekStartDay.value = day;
     localStorage.setItem("chithi-week-start-day", String(day));
+  }
+
+  function setShowWeekNumbers(enabled: boolean) {
+    showWeekNumbers.value = enabled;
+    localStorage.setItem("chithi-show-week-numbers", String(enabled));
   }
 
   function setTimeFormat(format: TimeFormat) {
@@ -268,6 +274,8 @@ export const useUiStore = defineStore("ui", () => {
     toggleOperationsPanel,
     weekStartDay,
     setWeekStartDay,
+    showWeekNumbers,
+    setShowWeekNumbers,
     displayTimezone,
     timezoneList,
     setDisplayTimezone,

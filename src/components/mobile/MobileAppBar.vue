@@ -12,7 +12,7 @@ defineProps<{
       <div class="slot leading">
         <slot name="leading" />
       </div>
-      <div v-if="!large" class="title">{{ title }}</div>
+      <div v-if="!large" class="title"><slot name="title">{{ title }}</slot></div>
       <div v-if="large" class="spacer" />
       <div class="slot trailing">
         <slot name="trailing" />

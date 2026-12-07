@@ -2,7 +2,7 @@
 import { computed, ref, onUnmounted } from "vue";
 import { useCalendarStore } from "@/stores/calendar";
 import { useUiStore } from "@/stores/ui";
-import { calendarDay, eventOccursOnDay, monthGridDays, parseCalendarDay } from "@/lib/calendar-days";
+import { calendarDay, eventOccursOnDay, isoWeekNumber, monthGridDays, parseCalendarDay } from "@/lib/calendar-days";
 import type { CalendarEvent } from "@/lib/types";
 import { dragCalendarEvent, isCalendarDragging, canDragCalendarEvent } from "@/lib/calendar-drag-state";
 
@@ -162,10 +162,14 @@ function onCellDrop(day: Date) {
 <template>
   <div class="month-view" data-testid="cal-month-view">
     <div class="month-header">
+      <div v-if="uiStore.showWeekNumbers" class="month-week-number month-day-name">Week</div>
       <div v-for="name in dayNames" :key="name" class="month-day-name">{{ name }}</div>
     </div>
     <div class="month-grid">
       <div v-for="(week, wi) in weeks" :key="wi" class="month-week">
+        <div v-if="uiStore.showWeekNumbers" class="month-week-number">
+          {{ isoWeekNumber(week[0], uiStore.weekStartDay) }}
+        </div>
         <div
           v-for="day in week"
           :key="calendarDay(day)"
@@ -241,6 +245,16 @@ function onCellDrop(day: Date) {
   display: flex;
   flex: 1;
   border-bottom: 1px solid var(--color-border);
+}
+
+.month-week-number {
+  flex: 0 0 40px;
+  padding: 6px 0;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  text-align: center;
+  font-size: 11px;
+  color: var(--color-text-secondary);
 }
 
 .month-cell {

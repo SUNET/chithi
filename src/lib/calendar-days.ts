@@ -21,6 +21,17 @@ export function addCalendarDays(day: string, days: number): string {
   return calendarDay(date);
 }
 
+/** Number the displayed week by its Thursday, using UTC for civil-day arithmetic. */
+export function isoWeekNumber(date: Date, weekStartsOn = 1): number {
+  const dayIndex = (date.getDay() - weekStartsOn + 7) % 7;
+  const thursdayIndex = (4 - weekStartsOn + 7) % 7;
+  const thursday = new Date(0);
+  thursday.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate() + thursdayIndex - dayIndex);
+  const yearStart = new Date(thursday);
+  yearStart.setUTCMonth(0, 1);
+  return 1 + Math.floor((thursday.getTime() - yearStart.getTime()) / (7 * 86_400_000));
+}
+
 export function eventOccursOnDay(
   event: Pick<CalendarEvent, "start_time" | "end_time" | "all_day">,
   day: string,

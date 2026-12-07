@@ -197,6 +197,18 @@ function scrollHighlightedIntoView() {
             </div>
           </div>
           <div class="prefs-row">
+            <label class="prefs-label" for="prefs-show-week-numbers">Show week numbers</label>
+            <div class="prefs-toggle">
+              <input
+                id="prefs-show-week-numbers"
+                type="checkbox"
+                :checked="uiStore.showWeekNumbers"
+                data-testid="prefs-show-week-numbers"
+                @change="(e) => uiStore.setShowWeekNumbers((e.target as HTMLInputElement).checked)"
+              />
+            </div>
+          </div>
+          <div class="prefs-row">
             <label class="prefs-label">Time format</label>
             <div class="prefs-radio-group">
               <button
