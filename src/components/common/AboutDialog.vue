@@ -90,7 +90,9 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 
 .about-modal {
   width: 380px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100% - 32px);
+  max-height: 90%;
+  overflow: auto;
   background: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: 8px;

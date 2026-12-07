@@ -923,6 +923,7 @@ async function doDeleteFolder() {
   inset: 0;
   background: rgba(0, 0, 0, 0.3);
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   z-index: 10000;
 }
@@ -933,6 +934,9 @@ async function doDeleteFolder() {
   border-radius: 10px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
   width: 380px;
+  max-width: 100%;
+  max-height: 90%;
+  overflow: auto;
 }
 
 .nf-header {

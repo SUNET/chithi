@@ -79,7 +79,18 @@ function isReply(): boolean {
         :aria-expanded="expanded"
         :title="expanded ? 'Collapse thread' : 'Expand thread'"
         @click.stop="$emit('toggle')"
-      >{{ expanded ? '\u25BF' : '\u25B9' }}</button>
+      >
+        <svg
+          :class="{ 'disclosure-expanded': expanded }"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path d="M5 2.5 12 8 5 13.5Z" />
+        </svg>
+      </button>
       <span v-else class="expand-placeholder" aria-hidden="true"></span>
       <span
         class="icon-read"
@@ -174,7 +185,7 @@ function isReply(): boolean {
   display: flex;
   align-items: center;
   gap: 0;
-  width: 46px;
+  width: 54px;
   flex-shrink: 0;
   padding: 0 2px;
 }
@@ -191,16 +202,20 @@ function isReply(): boolean {
   visibility: visible;
 }
 
-.expand-icon {
+.expand-icon,
+.expand-placeholder {
   align-self: stretch;
-  flex: 0 0 24px;
-  font-size: 11px;
-  color: var(--color-text-muted);
-  text-align: center;
+  flex: 0 0 32px;
 }
 
-.expand-placeholder {
-  flex: 0 0 24px;
+.expand-icon {
+  display: grid;
+  place-items: center;
+  color: var(--color-text-secondary);
+}
+
+.disclosure-expanded {
+  transform: rotate(90deg);
 }
 
 .expand-icon:hover,
@@ -247,8 +262,9 @@ function isReply(): boolean {
 }
 
 .thread-count {
-  font-size: 10px;
-  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
   flex-shrink: 0;
 }
 

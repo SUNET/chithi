@@ -647,8 +647,9 @@ watch([
   border: 1px solid var(--color-border);
   border-radius: 12px;
   width: 480px;
-  max-height: 85vh;
-  overflow-y: auto;
+  max-width: 100%;
+  max-height: 85%;
+  overflow: auto;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
 }
 

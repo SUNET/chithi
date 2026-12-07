@@ -142,7 +142,6 @@ async function syncAll() {
 
 <style scoped>
 .status-bar {
-  height: 32px;
   background: var(--color-bg);
   border-top: 1px solid var(--color-border);
   display: flex;

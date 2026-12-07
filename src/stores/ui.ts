@@ -8,6 +8,14 @@ const CONTACT_VIEW_MODES = ["right", "bottom"] as const;
 const THEMES = ["system", "light", "dark"] as const;
 const TIME_FORMATS = ["auto", "12", "24"] as const;
 const VALID_WEEK_STARTS = [0, 1, 6];
+const MIN_ZOOM_PERCENT = 50;
+const MAX_ZOOM_PERCENT = 200;
+export const DEFAULT_ZOOM_PERCENT = 100;
+export const ZOOM_PERCENT_STEP = 10;
+export const ZOOM_PERCENTAGES = Array.from(
+  { length: (MAX_ZOOM_PERCENT - MIN_ZOOM_PERCENT) / ZOOM_PERCENT_STEP + 1 },
+  (_, index) => MIN_ZOOM_PERCENT + index * ZOOM_PERCENT_STEP,
+);
 
 export type MessageViewMode = (typeof MESSAGE_VIEW_MODES)[number];
 export type ContactViewMode = (typeof CONTACT_VIEW_MODES)[number];
@@ -40,6 +48,8 @@ export const useUiStore = defineStore("ui", () => {
   const theme = ref<Theme>(
     storedOption("chithi-theme", THEMES, "system"),
   );
+  const storedZoom = Number(localStorage.getItem("chithi-zoom-percent"));
+  const zoomPercent = ref(ZOOM_PERCENTAGES.includes(storedZoom) ? storedZoom : DEFAULT_ZOOM_PERCENT);
 
   // A ref keeps OS theme changes reactive.
   const systemDark = ref(
@@ -121,6 +131,12 @@ export const useUiStore = defineStore("ui", () => {
   function setTheme(nextTheme: Theme) {
     theme.value = nextTheme;
     localStorage.setItem("chithi-theme", nextTheme);
+  }
+
+  function setZoomPercent(percent: number) {
+    if (!ZOOM_PERCENTAGES.includes(percent)) return;
+    zoomPercent.value = percent;
+    localStorage.setItem("chithi-zoom-percent", String(percent));
   }
 
   function setThreading(enabled: boolean) {
@@ -259,6 +275,8 @@ export const useUiStore = defineStore("ui", () => {
     messageViewMode,
     contactViewMode,
     theme,
+    zoomPercent,
+    setZoomPercent,
     resolvedTheme,
     showReader,
     hideReader,

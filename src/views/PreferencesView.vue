@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import { useRouter } from "vue-router";
-import { useUiStore, type Theme, type TimeFormat } from "@/stores/ui";
+import { useUiStore, ZOOM_PERCENTAGES, type Theme, type TimeFormat } from "@/stores/ui";
+import { usePlatformStore } from "@/stores/platform";
 
 type Section = "general" | "date-time";
 
 const router = useRouter();
 const uiStore = useUiStore();
+const platformStore = usePlatformStore();
 const activeSection = ref<Section>("general");
 
 const sections: ReadonlyArray<{ id: Section; label: string }> = [
@@ -152,6 +154,21 @@ function scrollHighlightedIntoView() {
                 :data-testid="`prefs-theme-${opt.value}`"
                 @click="uiStore.setTheme(opt.value)"
               >{{ opt.label }}</button>
+            </div>
+          </div>
+          <div v-if="!platformStore.isMobile" class="prefs-row">
+            <label class="prefs-label" for="prefs-zoom">Zoom</label>
+            <div class="prefs-radio-group">
+              <select
+                id="prefs-zoom"
+                class="prefs-zoom"
+                :value="uiStore.zoomPercent"
+                @change="(e) => uiStore.setZoomPercent(Number((e.target as HTMLSelectElement).value))"
+              >
+                <option v-for="percent in ZOOM_PERCENTAGES" :key="percent" :value="percent">
+                  {{ percent }}%
+                </option>
+              </select>
             </div>
           </div>
           <div class="prefs-row">
@@ -384,7 +401,8 @@ function scrollHighlightedIntoView() {
   flex-wrap: wrap;
 }
 
-.prefs-radio {
+.prefs-radio,
+.prefs-zoom {
   padding: 5px 14px;
   font-size: 12px;
   border: 1px solid var(--color-border);

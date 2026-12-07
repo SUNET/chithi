@@ -565,7 +565,9 @@ async function unsubscribeThisCalendar() {
   border: 1px solid var(--color-border);
   border-radius: 8px;
   width: 360px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100% - 32px);
+  max-height: 90%;
+  overflow: auto;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from "vue";
+import { onMounted, onUnmounted, watchEffect } from "vue";
 import { storeToRefs } from "pinia";
 import DesktopShell from "@/components/shell/DesktopShell.vue";
 import MobileShell from "@/components/shell/MobileShell.vue";
@@ -7,14 +7,9 @@ import ToastContainer from "@/components/common/ToastContainer.vue";
 import PassphraseDialog from "@/components/pgp/PassphraseDialog.vue";
 import PinDialog from "@/components/pgp/PinDialog.vue";
 import { useAccountsStore } from "@/stores/accounts";
-import { useUiStore } from "@/stores/ui";
+import { DEFAULT_ZOOM_PERCENT, useUiStore, ZOOM_PERCENT_STEP } from "@/stores/ui";
 import { usePlatformStore } from "@/stores/platform";
 import { usePgpPromptsStore } from "@/stores/pgp-prompts";
-
-const DEFAULT_ZOOM_LEVEL = 1;
-const MIN_ZOOM_LEVEL = 0.5;
-const MAX_ZOOM_LEVEL = 2;
-const ZOOM_STEP = 0.1;
 
 const accountsStore = useAccountsStore();
 const uiStore = useUiStore();
@@ -24,40 +19,38 @@ const pgpPrompts = usePgpPromptsStore();
 const { isMobile } = storeToRefs(platformStore);
 const { currentPrompt } = storeToRefs(pgpPrompts);
 
-let zoomLevel = DEFAULT_ZOOM_LEVEL;
+watchEffect(() => {
+  const zoom = isMobile.value ? 1 : uiStore.zoomPercent / 100;
+  document.documentElement.style.setProperty("--app-zoom", String(zoom));
+});
 
 function handleZoomShortcut(event: KeyboardEvent) {
-  if (!(event.ctrlKey || event.metaKey)) return;
+  if (isMobile.value || !(event.ctrlKey || event.metaKey)) return;
 
-  let nextZoomLevel: number;
+  let nextZoomPercent: number;
   switch (event.key) {
     case "=":
     case "+":
-      nextZoomLevel = zoomLevel + ZOOM_STEP;
+      nextZoomPercent = uiStore.zoomPercent + ZOOM_PERCENT_STEP;
       break;
     case "-":
-      nextZoomLevel = zoomLevel - ZOOM_STEP;
+      nextZoomPercent = uiStore.zoomPercent - ZOOM_PERCENT_STEP;
       break;
     case "0":
-      nextZoomLevel = DEFAULT_ZOOM_LEVEL;
+      nextZoomPercent = DEFAULT_ZOOM_PERCENT;
       break;
     default:
       return;
   }
 
   event.preventDefault();
-  zoomLevel = Math.min(
-    MAX_ZOOM_LEVEL,
-    Math.max(MIN_ZOOM_LEVEL, nextZoomLevel),
-  );
-  document.documentElement.style.zoom = String(zoomLevel);
+  uiStore.setZoomPercent(nextZoomPercent);
 }
 
 onMounted(async () => {
   uiStore.initTheme();
   uiStore.initDecorations();
 
-  // WebKitGTK ignores zoomHotkeysEnabled, so handle zoom shortcuts here.
   window.addEventListener("keydown", handleZoomShortcut);
 
   await uiStore.initTimezone();
@@ -67,6 +60,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener("keydown", handleZoomShortcut);
+  document.documentElement.style.removeProperty("--app-zoom");
   pgpPrompts.stop();
 });
 </script>
@@ -85,9 +79,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+:global(html) {
+  zoom: var(--app-zoom, 1);
+}
+
 .chrome-root {
-  height: 100vh;
-  width: 100vw;
+  height: calc(100vh / var(--app-zoom, 1));
+  width: calc(100vw / var(--app-zoom, 1));
   overflow: hidden;
 }
 </style>

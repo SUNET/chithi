@@ -246,8 +246,8 @@ async function toggleDetails() {
   z-index: 900;
   right: 12px;
   bottom: 40px;
-  width: min(390px, calc(100vw - 24px));
-  max-height: 60vh;
+  width: min(390px, calc(100% - 24px));
+  max-height: 60%;
   overflow: auto;
   padding: 14px;
   border: 1px solid var(--color-border);

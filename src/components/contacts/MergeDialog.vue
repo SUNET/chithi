@@ -237,7 +237,9 @@ async function applyMerge() {
 .modal-overlay {
   position: fixed; inset: 0;
   background: rgba(0, 0, 0, 0.6);
-  display: grid; place-items: center;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
   z-index: 1000;
 }
 
@@ -245,8 +247,8 @@ async function applyMerge() {
   background: var(--color-bg-secondary);
   border-radius: 10px;
   width: 640px;
-  max-width: 96vw;
-  max-height: 85vh;
+  max-width: 96%;
+  max-height: 85%;
   overflow-y: auto;
   box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1);
 }

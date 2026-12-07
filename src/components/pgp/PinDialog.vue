@@ -122,7 +122,9 @@ function onKeydown(e: KeyboardEvent) {
   background: var(--color-bg);
   padding: 20px;
   border-radius: var(--radius);
-  width: min(380px, 90vw);
+  width: min(380px, 90%);
+  max-height: 90%;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;

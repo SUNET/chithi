@@ -782,7 +782,8 @@ async function save() {
   background: var(--color-bg-secondary);
   border-radius: 10px;
   width: 672px;
-  max-height: 85vh;
+  max-width: 100%;
+  max-height: 85%;
   display: flex;
   flex-direction: column;
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
