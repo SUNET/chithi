@@ -19,7 +19,6 @@ import { getDateInTimezone, getHourInTimezone, getMinutesInTimezone, startOfDayU
 import { useUiStore } from "@/stores/ui";
 import CalendarSidebar from "@/components/calendar/CalendarSidebar.vue";
 import ArchivedGraphNotice from "@/components/calendar/ArchivedGraphNotice.vue";
-import CalendarDisplayNotice from "@/components/calendar/CalendarDisplayNotice.vue";
 import WeekView from "@/components/calendar/WeekView.vue";
 import MonthView from "@/components/calendar/MonthView.vue";
 import EventDetail from "@/components/calendar/EventDetail.vue";
@@ -35,10 +34,6 @@ const accountsStore = useAccountsStore();
 const platformStore = usePlatformStore();
 const uiStore = useUiStore();
 const { isMobile } = storeToRefs(platformStore);
-const displayIssues = computed(() => [
-  ...Object.values(calendarStore.syncErrors).map((error) => `Calendar sync could not display every remote resource: ${error}`),
-  ...calendarStore.displayErrors,
-]);
 const showEventForm = ref(false);
 const newEventStart = ref("");
 let selectionVersion = 0;
@@ -523,7 +518,6 @@ onMounted(() => {
       @retry="calendarStore.retryNavigation()"
       @acknowledge="calendarStore.acknowledgeArchivedGraphCalendars()"
     />
-    <CalendarDisplayNotice :errors="displayIssues" />
     <div v-if="calendarStore.unverifiedSeriesIds.length" class="calendar-incomplete" role="alert">
       {{ calendarStore.unverifiedSeriesIds.length }} recurring series need a provider refresh.
       Cached dates may be outdated or missing. Sync calendars to verify them.
@@ -774,7 +768,6 @@ onMounted(() => {
         @retry="calendarStore.retryNavigation()"
         @acknowledge="calendarStore.acknowledgeArchivedGraphCalendars()"
       />
-      <CalendarDisplayNotice :errors="displayIssues" />
       <div v-if="calendarStore.unverifiedSeriesIds.length" class="calendar-incomplete" role="alert">
         {{ calendarStore.unverifiedSeriesIds.length }} recurring series need a provider refresh.
         Cached dates may be outdated or missing. Sync calendars to verify them.

@@ -222,11 +222,11 @@ describe("CalendarView responsive event form lifecycle", () => {
     wrapper.unmount();
   });
 
-  it("shows partial-display errors without hiding events on desktop and mobile", async () => {
+  it("keeps partial-display errors out of the calendar grid on desktop and mobile", async () => {
     const calendarStore = useCalendarStore();
     calendarStore.currentDate = "2026-04-07";
     calendarStore.viewMode = "month";
-    calendarStore.displayErrors = Array.from({ length: 40 }, (_, index) => `Remote resource ${index} has an unsupported RRULE`);
+    calendarStore.displayErrors = ["Remote resource has an unsupported RRULE"];
     calendarStore.events = [{
       id: "untitled", account_id: "calendar-account", calendar_id: "calendar", uid: "untitled",
       title: "", description: null, location: null,
@@ -243,10 +243,7 @@ describe("CalendarView responsive event form lifecycle", () => {
       MobileAppBar: true, MobileIconButton: true, EventForm: true,
     } } });
     await flushPromises();
-    expect(wrapper.get(".calendar-incomplete").text()).toContain("unsupported RRULE");
-    expect(wrapper.findAll(".calendar-display-notice")).toHaveLength(1);
-    expect(wrapper.get(".calendar-display-notice").attributes("open")).toBeUndefined();
-    expect(wrapper.get(".calendar-display-notice summary").text()).toContain("40 issue(s)");
+    expect(wrapper.text()).not.toContain("unsupported RRULE");
     expect(wrapper.get("[data-testid=cal-event-untitled]").text()).toContain("(No title)");
     // Switching to mobile reloads its narrower day window through the store's
     // navigation path; return the same partial result for that authoritative read.
@@ -263,9 +260,7 @@ describe("CalendarView responsive event form lifecycle", () => {
     });
     usePlatformStore().width = 390;
     await flushPromises();
-    expect(wrapper.get(".calendar-incomplete").text()).toContain("unsupported RRULE");
-    expect(wrapper.findAll(".calendar-display-notice")).toHaveLength(1);
-    expect(wrapper.get(".calendar-display-notice").attributes("open")).toBeUndefined();
+    expect(wrapper.text()).not.toContain("unsupported RRULE");
     expect(wrapper.text()).toContain("(No title)");
     wrapper.unmount();
   });

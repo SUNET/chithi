@@ -41,6 +41,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
 import SettingsView from "@/views/SettingsView.vue";
 import AccountFormModal from "@/components/settings/AccountFormModal.vue";
 import { useAccountsStore } from "@/stores/accounts";
+import { useCalendarStore } from "@/stores/calendar";
 import { usePlatformStore } from "@/stores/platform";
 import * as api from "@/lib/tauri";
 import type { Account, AccountConfig, Calendar } from "@/lib/types";
@@ -166,6 +167,33 @@ function visioAccount(id = "visio-1"): Account {
 }
 
 describe("SettingsView", () => {
+  it("marks the account that needs calendar sign-in on desktop and mobile", async () => {
+    useAccountsStore().accounts = [
+      { ...zoomAccount("work"), display_name: "Work", has_calendar_binding: true },
+      { ...zoomAccount("personal"), display_name: "Personal", has_calendar_binding: true },
+    ];
+    const calendar = useCalendarStore();
+    calendar.syncSignInRequired.set("work", { error: "Sign-in expired", dismissed: true });
+    const wrapper = mount(SettingsView, { global: { plugins: [makeRouter()] } });
+    await flushPromises();
+
+    expect(wrapper.findAll(".account-sign-in")).toHaveLength(1);
+    expect(wrapper.get(".account-sign-in").element.closest(".account-card")?.textContent)
+      .toContain("Work");
+
+    usePlatformStore().width = 390;
+    await flushPromises();
+    const work = wrapper.get('button[aria-label="Edit Work"]');
+    expect(work.get(".account-sign-in").text()).toBe("Calendar: sign in again");
+    expect(work.attributes("aria-describedby")).toBe(work.get(".account-sign-in").attributes("id"));
+    expect(wrapper.get('button[aria-label="Edit Personal"]').text()).not.toContain("sign in again");
+
+    calendar.syncSignInRequired.delete("work");
+    await flushPromises();
+    expect(wrapper.find(".account-sign-in").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("keeps acknowledged Graph archives discoverable on desktop and mobile", async () => {
     useAccountsStore().accounts = [{
       ...zoomAccount("graph-account"), display_name: "Micke Nordin",

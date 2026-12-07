@@ -2774,6 +2774,7 @@ pub async fn sync_calendars(
                 serde_json::json!({
                     "account_id": account_id.as_str(),
                     "error": e.to_string(),
+                    "auth_required": matches!(e, crate::error::Error::AuthRequired(_)),
                 }),
             )
             .ok();

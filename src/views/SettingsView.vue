@@ -197,6 +197,7 @@ watch([
               type="button"
               class="mobile-account-row"
               :aria-label="`Edit ${account.display_name}`"
+              :aria-describedby="account.enabled && calendarStore.syncSignInRequired.has(account.id) ? `calendar-sign-in-${account.id}` : undefined"
               data-testid="mobile-account-edit"
               @click="openEditForm(account.id)"
             >
@@ -209,6 +210,11 @@ watch([
                 <span class="mobile-account-type" :style="{ color: acctColor(account.id).fill }">
                   {{ accountTypeLabel(account) }}
                 </span>
+                <span
+                  v-if="account.enabled && calendarStore.syncSignInRequired.has(account.id)"
+                  :id="`calendar-sign-in-${account.id}`"
+                  class="account-sign-in"
+                >Calendar: sign in again</span>
               </span>
               <svg class="mobile-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="9 18 15 12 9 6" />
@@ -346,6 +352,9 @@ watch([
               <span class="account-card-name">{{ account.display_name }}</span>
               <span class="account-card-email">{{ accountSecondaryLabel(account) }}</span>
               <span class="account-card-type" :style="{ color: acctColor(account.id).fill }">{{ accountTypeLabel(account) }}</span>
+              <span v-if="account.enabled && calendarStore.syncSignInRequired.has(account.id)" class="account-sign-in">
+                Calendar: sign in again
+              </span>
             </div>
           </div>
           <div class="account-card-actions">
@@ -584,6 +593,13 @@ watch([
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-top: 1px;
+}
+
+.account-sign-in {
+  color: var(--color-danger-text);
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 2px;
 }
 
 .account-card-actions {

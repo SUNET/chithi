@@ -67,6 +67,8 @@ export const useCalendarStore = defineStore("calendar", () => {
   const eventsError = ref<string | null>(null);
   const calendarsError = ref<string | null>(null);
   const syncErrors = ref<Record<string, string>>({});
+  const syncSignInRequired = ref(new Map<string, { error: string; dismissed: boolean }>());
+  const syncReportVersions = new Map<string, symbol>();
   const displayErrors = ref<string[]>([]);
   const loadError = computed(() => calendarsError.value ?? eventsError.value);
   const unresolvedOccurrences = ref<CalendarOccurrencePage["unresolved"]>([]);
@@ -295,6 +297,20 @@ export const useCalendarStore = defineStore("calendar", () => {
     await fetchEvents();
   }
 
+  async function syncCalendarAccount(accountId: string) {
+    const version = syncReportVersions.get(accountId);
+    try {
+      await api.syncCalendars(accountId);
+    } catch (error) {
+      // The command can reject after a sync or sign-in event has already updated the status.
+      if (syncReportVersions.get(accountId) === version) {
+        syncErrors.value[accountId] = String(error);
+      }
+      recordCalendarSyncThrottle(accountId, error);
+      throw error;
+    }
+  }
+
   async function syncCalendars(accountId?: string) {
     if (accountsStore.accounts.length === 0) {
       await accountsStore.fetchAccounts();
@@ -304,14 +320,7 @@ export const useCalendarStore = defineStore("calendar", () => {
       if (calendarSyncIsCoolingDown(accountId)) {
         throw new Error("Graph calendar sync is waiting for its Retry-After cooldown.");
       }
-      try {
-        await api.syncCalendars(accountId);
-        delete syncErrors.value[accountId];
-      } catch (error) {
-        syncErrors.value[accountId] = String(error);
-        recordCalendarSyncThrottle(accountId, error);
-        throw error;
-      }
+      await syncCalendarAccount(accountId);
       return;
     }
     // Settle accounts independently, then perform one final coherent refresh.
@@ -319,17 +328,12 @@ export const useCalendarStore = defineStore("calendar", () => {
       (account) => !calendarSyncIsCoolingDown(account.id),
     );
     const results = await Promise.allSettled(
-      targets.map((account) => api.syncCalendars(account.id)),
+      targets.map((account) => syncCalendarAccount(account.id)),
     );
     for (let index = 0; index < results.length; index += 1) {
       const result = results[index];
-      const target = targets[index];
       if (result.status === "rejected") {
-        syncErrors.value[target.id] = String(result.reason);
-        recordCalendarSyncThrottle(target.id, result.reason);
-        console.error("Calendar sync failed for", target.id, result.reason);
-      } else {
-        delete syncErrors.value[target.id];
+        console.error("Calendar sync failed for", targets[index].id, result.reason);
       }
     }
     await fetchCalendars();
@@ -969,14 +973,27 @@ export const useCalendarStore = defineStore("calendar", () => {
       );
   }
 
-  registerCalendarListener<{ account_id: string; error: string }>(
+  registerCalendarListener<{ account_id: string; error: string; auth_required: boolean }>(
     "calendar-sync-error",
-    (payload) => {
-      syncErrors.value[payload.account_id] = payload.error;
+    ({ account_id: accountId, error, auth_required: authRequired }) => {
+      syncReportVersions.set(accountId, Symbol());
+      if (authRequired) {
+        delete syncErrors.value[accountId];
+        const dismissed = syncSignInRequired.value.get(accountId)?.dismissed ?? false;
+        syncSignInRequired.value.set(accountId, { error, dismissed });
+      } else {
+        syncErrors.value[accountId] = error;
+      }
     },
   );
   registerCalendarListener<string>("calendar-sync-complete", (accountId) => {
+    syncReportVersions.set(accountId, Symbol());
     delete syncErrors.value[accountId];
+    syncSignInRequired.value.delete(accountId);
+  });
+  registerCalendarListener<string>("account-signed-in", (accountId) => {
+    syncReportVersions.set(accountId, Symbol());
+    syncSignInRequired.value.delete(accountId);
   });
   registerCalendarListener<unknown>("calendar-changed", () => {
     void fetchCalendars()
@@ -1008,6 +1025,7 @@ export const useCalendarStore = defineStore("calendar", () => {
     loading,
     loadError,
     syncErrors,
+    syncSignInRequired,
     displayErrors,
     unresolvedOccurrences,
     repairingOccurrences,

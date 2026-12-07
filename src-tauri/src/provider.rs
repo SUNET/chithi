@@ -554,6 +554,15 @@ impl ProviderServices {
         self.token_store.as_ref()
     }
 
+    pub async fn store_signed_in_tokens(&self, account_id: &str, tokens: &OAuthTokens) -> Result<()> {
+        let _guard = self
+            .token_lifecycle
+            .account_locks
+            .lock_account(account_id)
+            .await;
+        self.token_store.store(account_id, tokens)
+    }
+
     pub async fn lock_zoom_tokens<'a>(
         &'a self,
         account_id: &'a str,

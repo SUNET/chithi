@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 #[cfg(target_os = "android")]
 use tauri::Manager;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::error::{Error, Result};
 use crate::oauth;
@@ -53,6 +53,24 @@ fn get_provider(name: &str) -> Result<&'static oauth::OAuthProvider> {
     }
 }
 
+async fn finish_sign_in(
+    app: &AppHandle,
+    state: &AppState,
+    account_id: &str,
+    tokens: &oauth::OAuthTokens,
+) -> Result<()> {
+    let account_lock = state.account_lifecycle.acquire(account_id);
+    let _guard = account_lock.lock().await;
+    state
+        .providers
+        .store_signed_in_tokens(account_id, tokens)
+        .await?;
+    if let Err(error) = app.emit("account-signed-in", account_id) {
+        log::warn!("Failed to notify clients of completed sign-in: {error}");
+    }
+    Ok(())
+}
+
 /// Start the OAuth2 flow for a provider. Returns the auth URL to open in the browser.
 #[tauri::command]
 pub async fn oauth_start(provider: String) -> Result<OAuthStartResult> {
@@ -88,6 +106,7 @@ pub struct OAuthStartResult {
 /// This blocks until the user completes the browser flow or 5 minutes elapse.
 #[tauri::command]
 pub async fn oauth_complete(
+    app: AppHandle,
     state: State<'_, AppState>,
     provider: String,
     port: u16,
@@ -143,8 +162,7 @@ pub async fn oauth_complete(
         .exchange_code(prov, &result.code, port, code_verifier.as_deref())
         .await?;
 
-    // Store tokens in keyring
-    state.providers.token_store().store(&account_id, &tokens)?;
+    finish_sign_in(&app, &state, &account_id, &tokens).await?;
 
     log::info!(
         "OAuth2: completed {} flow for account {}",
@@ -287,6 +305,7 @@ pub struct JmapOidcStartResult {
 /// Poll the token endpoint until the user completes device authorization.
 #[tauri::command]
 pub async fn jmap_oidc_complete(
+    app: AppHandle,
     state: State<'_, AppState>,
     device_code: String,
     token_endpoint: String,
@@ -305,7 +324,7 @@ pub async fn jmap_oidc_complete(
     )
     .await?;
 
-    state.providers.token_store().store(&account_id, &tokens)?;
+    finish_sign_in(&app, &state, &account_id, &tokens).await?;
 
     log::info!(
         "JMAP OIDC: device flow completed for account {}",

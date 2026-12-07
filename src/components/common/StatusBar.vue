@@ -8,6 +8,7 @@ import { useUiStore } from "@/stores/ui";
 import { useAccountsStore } from "@/stores/accounts";
 import { useFoldersStore } from "@/stores/folders";
 import { useCalendarStore } from "@/stores/calendar";
+import CalendarIssues from "@/components/calendar/CalendarIssues.vue";
 import * as api from "@/lib/tauri";
 
 const route = useRoute();
@@ -121,6 +122,7 @@ async function syncAll() {
       <span v-else class="account-info">{{ accountsStore.accounts.length }} account{{ accountsStore.accounts.length !== 1 ? 's' : '' }} connected</span>
     </div>
     <div class="status-right">
+      <CalendarIssues />
       <span v-if="lastSyncLabel" class="last-sync">{{ lastSyncLabel }}</span>
       <button
         class="ops-toggle-btn"
@@ -157,6 +159,14 @@ async function syncAll() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.status-left {
+  min-width: 0;
+}
+
+.status-right {
+  flex-shrink: 0;
 }
 
 .sync-btn {
