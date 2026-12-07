@@ -197,6 +197,21 @@ pub fn rrule_to_jscalendar(rrule: &str, timezone: Option<&str>) -> Option<Value>
 /// and multiple RRULEs are deprecated since RFC 5545.
 /// Returns `None` when there is no rule with a usable frequency.
 pub fn jscalendar_to_rrule(rules: &[Value], timezone: Option<&str>) -> Option<String> {
+    jscalendar_to_rrule_for(rules, timezone, false)
+}
+
+pub(crate) fn jscalendar_to_display_rrule(
+    rules: &[Value],
+    timezone: Option<&str>,
+) -> Option<String> {
+    jscalendar_to_rrule_for(rules, timezone, true)
+}
+
+fn jscalendar_to_rrule_for(
+    rules: &[Value],
+    timezone: Option<&str>,
+    display: bool,
+) -> Option<String> {
     let rule = rules.first()?;
     if rules.len() > 1 {
         log::warn!(
@@ -211,7 +226,7 @@ pub fn jscalendar_to_rrule(rules: &[Value], timezone: Option<&str>) -> Option<St
     if !matches!(freq.as_str(), "YEARLY" | "MONTHLY" | "WEEKLY" | "DAILY") {
         return None;
     }
-    if !is_locally_supported_jscalendar_rule(rule, &freq, timezone) {
+    if !is_supported_jscalendar_rule(rule, &freq, timezone, display) {
         return None;
     }
 
@@ -237,6 +252,9 @@ pub fn jscalendar_to_rrule(rules: &[Value], timezone: Option<&str>) -> Option<St
         if !tokens.is_empty() {
             parts.push(format!("BYDAY={}", tokens.join(",")));
         }
+    }
+    if let Some(first) = rule["firstDayOfWeek"].as_str() {
+        parts.push(format!("WKST={}", first.to_ascii_uppercase()));
     }
     Some(parts.join(";"))
 }
@@ -268,15 +286,21 @@ fn is_locally_supported_rrule(rrule: &str) -> bool {
     })
 }
 
-fn is_locally_supported_jscalendar_rule(rule: &Value, freq: &str, timezone: Option<&str>) -> bool {
+fn is_supported_jscalendar_rule(
+    rule: &Value,
+    freq: &str,
+    timezone: Option<&str>,
+    display: bool,
+) -> bool {
     let Some(object) = rule.as_object() else {
         return false;
     };
-    if object.keys().any(|key| {
-        !matches!(
-            key.as_str(),
-            "@type" | "frequency" | "interval" | "count" | "until" | "byDay"
-        )
+    if object.iter().any(|(key, value)| match key.as_str() {
+        "@type" | "frequency" | "interval" | "count" | "until" | "byDay" => false,
+        "firstDayOfWeek" if display && freq == "WEEKLY" => !value
+            .as_str()
+            .is_some_and(|day| is_valid_day(&day.to_ascii_lowercase())),
+        _ => true,
     }) {
         return false;
     }
@@ -295,14 +319,21 @@ fn is_locally_supported_jscalendar_rule(rule: &Value, freq: &str, timezone: Opti
     {
         return false;
     }
+    let monthly_display = display && freq == "MONTHLY";
     match object.get("byDay") {
         None => true,
-        Some(Value::Array(days)) if freq == "WEEKLY" => days.iter().all(|day| {
-            day["day"]
-                .as_str()
-                .is_some_and(|value| is_valid_day(&value.to_ascii_lowercase()))
-                && day["nthOfPeriod"].as_i64().is_none_or(|nth| nth == 0)
-        }),
+        Some(Value::Array(days)) if freq == "WEEKLY" || monthly_display => {
+            days.iter().all(|day| {
+                day["day"]
+                    .as_str()
+                    .is_some_and(|value| is_valid_day(&value.to_ascii_lowercase()))
+                    && day.get("nthOfPeriod").is_none_or(|nth| {
+                        nth.as_i64().is_some_and(|nth| {
+                            nth == 0 || (monthly_display && (-53..=53).contains(&nth))
+                        })
+                    })
+            })
+        }
         _ => false,
     }
 }

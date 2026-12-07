@@ -217,6 +217,15 @@ const CALENDAR_EVENT_QUERY_PAGE_SIZE: usize = 500;
 const CALENDAR_EVENT_MAX_PAGES: usize = 100;
 const CALENDAR_EVENT_MAX_IDS: usize = 50_000;
 const CALENDAR_EVENT_MAX_GET_CHUNK: usize = 500;
+const CALENDAR_EVENT_SNAPSHOT_ATTEMPTS: usize = 3;
+
+#[derive(Clone, PartialEq, Eq)]
+struct CalendarEventQueryPage {
+    state: String,
+    position: usize,
+    total: usize,
+    ids: Vec<String>,
+}
 
 fn calendar_event_query_request(
     account_id: &str,
@@ -1189,116 +1198,142 @@ impl JmapConnection {
     ) -> Result<Vec<JmapCalendarEvent>> {
         log::debug!("JMAP fetching complete calendar event snapshot");
 
-        let mut ids = Vec::new();
+        for attempt in 1..=CALENDAR_EVENT_SNAPSHOT_ATTEMPTS {
+            if let Some(events) = self.fetch_calendar_events_attempt(config).await? {
+                log::info!("JMAP fetched {} unambiguous calendar events", events.len());
+                return Ok(events);
+            }
+            if attempt < CALENDAR_EVENT_SNAPSHOT_ATTEMPTS {
+                log::info!(
+                    "JMAP calendar changed during fetch; retrying ({attempt}/{CALENDAR_EVENT_SNAPSHOT_ATTEMPTS})"
+                );
+            }
+        }
+        Err(Error::CalendarReadIncomplete(format!(
+            "JMAP calendar did not stay stable during sync after {CALENDAR_EVENT_SNAPSHOT_ATTEMPTS} attempts"
+        )))
+    }
+
+    async fn calendar_event_query_page(
+        &self,
+        config: &JmapConfig,
+        position: usize,
+        call_id: &str,
+    ) -> Result<CalendarEventQueryPage> {
+        let request = calendar_event_query_request(
+            &self.account_id,
+            position,
+            CALENDAR_EVENT_QUERY_PAGE_SIZE,
+            call_id,
+        );
+        let response = self.api_request(&request, config).await?;
+        let body = method_response(&response, "CalendarEvent/query", call_id)?;
+        if body.get("accountId").and_then(serde_json::Value::as_str)
+            != Some(self.account_id.as_str())
+        {
+            return Err(Error::Sync(
+                "JMAP CalendarEvent/query returned the wrong accountId".into(),
+            ));
+        }
+        let state = body
+            .get("queryState")
+            .and_then(serde_json::Value::as_str)
+            .filter(|state| !state.is_empty())
+            .ok_or_else(|| Error::Sync("JMAP CalendarEvent/query omitted queryState".into()))?;
+        let position = body
+            .get("position")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|position| usize::try_from(position).ok())
+            .ok_or_else(|| {
+                Error::Sync("JMAP CalendarEvent/query omitted a valid position".into())
+            })?;
+        let total = body
+            .get("total")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|total| usize::try_from(total).ok())
+            .ok_or_else(|| Error::Sync("JMAP CalendarEvent/query omitted a valid total".into()))?;
+        if total > CALENDAR_EVENT_MAX_IDS {
+            return Err(Error::Sync(format!(
+                "JMAP CalendarEvent snapshot exceeds the {CALENDAR_EVENT_MAX_IDS} object limit"
+            )));
+        }
+        let page_ids = body
+            .get("ids")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| Error::Sync("JMAP CalendarEvent/query omitted ids".into()))?;
+        if page_ids.len() > CALENDAR_EVENT_QUERY_PAGE_SIZE
+            || page_ids.len() > total.saturating_sub(position)
+        {
+            return Err(Error::Sync(
+                "JMAP CalendarEvent/query returned too many ids for the page".into(),
+            ));
+        }
+        if page_ids.is_empty() && position < total {
+            return Err(Error::Sync(
+                "JMAP CalendarEvent/query returned a nonadvancing page".into(),
+            ));
+        }
+        let ids = page_ids
+            .iter()
+            .map(|id| {
+                id.as_str()
+                    .filter(|id| valid_identifier(id))
+                    .map(str::to_owned)
+                    .ok_or_else(|| {
+                        Error::Sync("JMAP CalendarEvent/query returned a malformed id".into())
+                    })
+            })
+            .collect::<Result<_>>()?;
+        Ok(CalendarEventQueryPage {
+            state: state.into(),
+            position,
+            total,
+            ids,
+        })
+    }
+
+    async fn fetch_calendar_events_attempt(
+        &self,
+        config: &JmapConfig,
+    ) -> Result<Option<Vec<JmapCalendarEvent>>> {
+        let first = self.calendar_event_query_page(config, 0, "q1").await?;
+        let mut page = first.clone();
+        let mut ids = Vec::with_capacity(first.total);
         let mut seen_ids = HashSet::new();
-        let mut query_state = None;
-        let mut expected_total = None;
-        for page in 0..CALENDAR_EVENT_MAX_PAGES {
-            let position = ids.len();
-            let request = calendar_event_query_request(
-                &self.account_id,
-                position,
-                CALENDAR_EVENT_QUERY_PAGE_SIZE,
-                "q1",
-            );
-            let response = self.api_request(&request, config).await?;
-            let body = method_response(&response, "CalendarEvent/query", "q1")?;
-            if body.get("accountId").and_then(serde_json::Value::as_str)
-                != Some(self.account_id.as_str())
-            {
-                return Err(Error::Sync(
-                    "JMAP CalendarEvent/query returned the wrong accountId".into(),
-                ));
+        for page_index in 0..CALENDAR_EVENT_MAX_PAGES {
+            if page.state != first.state {
+                return Ok(None);
             }
-            let state = body
-                .get("queryState")
-                .and_then(serde_json::Value::as_str)
-                .filter(|state| !state.is_empty())
-                .ok_or_else(|| Error::Sync("JMAP CalendarEvent/query omitted queryState".into()))?;
-            if query_state
-                .as_deref()
-                .is_some_and(|expected| expected != state)
-            {
-                return Err(Error::Sync(
-                    "JMAP CalendarEvent query state changed while paging".into(),
-                ));
-            }
-            query_state.get_or_insert_with(|| state.to_string());
-            let response_position = body
-                .get("position")
-                .and_then(serde_json::Value::as_u64)
-                .and_then(|position| usize::try_from(position).ok())
-                .ok_or_else(|| {
-                    Error::Sync("JMAP CalendarEvent/query omitted a valid position".into())
-                })?;
-            if response_position != position {
+            if page.position != ids.len() {
                 return Err(Error::Sync(
                     "JMAP CalendarEvent/query returned a repeated or unexpected position".into(),
                 ));
             }
-            let total = body
-                .get("total")
-                .and_then(serde_json::Value::as_u64)
-                .and_then(|total| usize::try_from(total).ok())
-                .ok_or_else(|| {
-                    Error::Sync("JMAP CalendarEvent/query omitted a valid total".into())
-                })?;
-            if total > CALENDAR_EVENT_MAX_IDS {
-                return Err(Error::Sync(format!(
-                    "JMAP CalendarEvent snapshot exceeds the {CALENDAR_EVENT_MAX_IDS} object limit"
-                )));
-            }
-            if expected_total.is_some_and(|expected| expected != total) {
+            if page.total != first.total {
                 return Err(Error::Sync(
-                    "JMAP CalendarEvent query total changed while paging".into(),
+                    "JMAP CalendarEvent query total changed without a new state".into(),
                 ));
             }
-            expected_total.get_or_insert(total);
-            let page_ids = body
-                .get("ids")
-                .and_then(serde_json::Value::as_array)
-                .ok_or_else(|| Error::Sync("JMAP CalendarEvent/query omitted ids".into()))?;
-            if page_ids.len() > CALENDAR_EVENT_QUERY_PAGE_SIZE {
-                return Err(Error::Sync(
-                    "JMAP CalendarEvent/query exceeded the requested page limit".into(),
-                ));
-            }
-            if page_ids.is_empty() && ids.len() < total {
-                return Err(Error::Sync(
-                    "JMAP CalendarEvent/query returned a nonadvancing page".into(),
-                ));
-            }
-            for id in page_ids {
-                let id = id
-                    .as_str()
-                    .filter(|id| valid_identifier(id))
-                    .ok_or_else(|| {
-                        Error::Sync("JMAP CalendarEvent/query returned a malformed id".into())
-                    })?;
-                if !seen_ids.insert(id.to_string()) {
+            for id in page.ids {
+                if !seen_ids.insert(id.clone()) {
                     return Err(Error::Sync(
                         "JMAP CalendarEvent/query repeated an event id".into(),
                     ));
                 }
-                ids.push(id.to_string());
+                ids.push(id);
             }
-            if ids.len() > total {
-                return Err(Error::Sync(
-                    "JMAP CalendarEvent/query returned more ids than total".into(),
-                ));
-            }
-            if ids.len() == total {
+            if ids.len() == first.total {
                 break;
             }
-            if page + 1 == CALENDAR_EVENT_MAX_PAGES {
+            if page_index + 1 == CALENDAR_EVENT_MAX_PAGES {
                 return Err(Error::Sync(
                     "JMAP CalendarEvent/query exceeded the page limit".into(),
                 ));
             }
+            page = self
+                .calendar_event_query_page(config, ids.len(), "q1")
+                .await?;
         }
-        let query_state = query_state.ok_or_else(|| {
-            Error::Sync("JMAP CalendarEvent/query produced no snapshot state".into())
-        })?;
 
         let advertised_get_limit = if self.max_objects_in_get == 0 {
             CALENDAR_EVENT_MAX_GET_CHUNK
@@ -1329,9 +1364,7 @@ impl JmapConnection {
                 .as_deref()
                 .is_some_and(|expected| expected != state)
             {
-                return Err(Error::Sync(
-                    "JMAP CalendarEvent state changed while reading the snapshot".into(),
-                ));
+                return Ok(None);
             }
             get_state.get_or_insert_with(|| state.to_string());
             let not_found = body
@@ -1375,26 +1408,14 @@ impl JmapConnection {
                 "JMAP CalendarEvent/get did not complete the queried snapshot".into(),
             ));
         }
-        let recheck_request = calendar_event_query_request(&self.account_id, 0, 0, "q2");
-        let recheck_response = self.api_request(&recheck_request, config).await?;
-        let recheck = method_response(&recheck_response, "CalendarEvent/query", "q2")?;
-        if recheck.get("accountId").and_then(serde_json::Value::as_str)
-            != Some(self.account_id.as_str())
-            || recheck
-                .get("queryState")
-                .and_then(serde_json::Value::as_str)
-                != Some(query_state.as_str())
-            || recheck.get("position").and_then(serde_json::Value::as_u64) != Some(0)
-            || recheck.get("total").and_then(serde_json::Value::as_u64)
-                != expected_total.map(|total| total as u64)
-            || !recheck
-                .get("ids")
-                .and_then(serde_json::Value::as_array)
-                .is_some_and(Vec::is_empty)
-        {
+        let recheck = self.calendar_event_query_page(config, 0, "q2").await?;
+        if recheck.position != 0 {
             return Err(Error::Sync(
-                "JMAP CalendarEvent query changed before snapshot completion".into(),
+                "JMAP CalendarEvent/query returned an unexpected recheck position".into(),
             ));
+        }
+        if recheck != first {
+            return Ok(None);
         }
         let response_state = get_state.as_deref();
 
@@ -1549,8 +1570,7 @@ impl JmapConnection {
             }
         }
 
-        log::info!("JMAP fetched {} unambiguous calendar events", events.len());
-        Ok(events)
+        Ok(Some(events))
     }
 
     /// Create a calendar event on the server via CalendarEvent/set.

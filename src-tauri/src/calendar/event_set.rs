@@ -405,6 +405,11 @@ impl CalendarEventSet {
                     .as_deref()
                     .is_some_and(|rule| !rule.is_empty())
                     || (display && !self.overrides.is_empty()) => {}
+            RecurrenceKind::Occurrence
+                if display
+                    && self.native.is_some()
+                    && self.event.recurrence_rule.is_none()
+                    && self.overrides.is_empty() => {}
             _ => {
                 return Err(Error::Other(
                     "Incomplete calendar event-set classification".into(),

@@ -277,9 +277,13 @@ fn project_for(template: &CalendarEvent, native: &Value, display: bool) -> Resul
                 .filter(|rule| rule.is_object())
                 .map(std::slice::from_ref)
         });
-    event.recurrence_rule = native_rules.and_then(|rules| {
-        crate::calendar::recurrence::jscalendar_to_rrule(rules, fields.timezone.as_deref())
-    });
+    let project_rule = if display {
+        crate::calendar::recurrence::jscalendar_to_display_rrule
+    } else {
+        crate::calendar::recurrence::jscalendar_to_rrule
+    };
+    event.recurrence_rule =
+        native_rules.and_then(|rules| project_rule(rules, fields.timezone.as_deref()));
     if native_rules.is_some() && event.recurrence_rule.is_none() {
         return Err(invalid("unsupported native recurrence rules"));
     }
