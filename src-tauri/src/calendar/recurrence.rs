@@ -192,10 +192,7 @@ pub fn rrule_to_jscalendar(rrule: &str, timezone: Option<&str>) -> Option<Value>
     Some(Value::Array(vec![Value::Object(rule)]))
 }
 
-/// Convert a JSCalendar `recurrenceRules` array into an iCal RRULE value
-/// string. Only the first rule is used — RRULE can express exactly one,
-/// and multiple RRULEs are deprecated since RFC 5545.
-/// Returns `None` when there is no rule with a usable frequency.
+/// Convert one JSCalendar rule to the RRULE subset supported for editing.
 pub fn jscalendar_to_rrule(rules: &[Value], timezone: Option<&str>) -> Option<String> {
     jscalendar_to_rrule_for(rules, timezone, false)
 }
@@ -322,18 +319,16 @@ fn is_supported_jscalendar_rule(
     let monthly_display = display && freq == "MONTHLY";
     match object.get("byDay") {
         None => true,
-        Some(Value::Array(days)) if freq == "WEEKLY" || monthly_display => {
-            days.iter().all(|day| {
-                day["day"]
-                    .as_str()
-                    .is_some_and(|value| is_valid_day(&value.to_ascii_lowercase()))
-                    && day.get("nthOfPeriod").is_none_or(|nth| {
-                        nth.as_i64().is_some_and(|nth| {
-                            nth == 0 || (monthly_display && (-53..=53).contains(&nth))
-                        })
+        Some(Value::Array(days)) if freq == "WEEKLY" || monthly_display => days.iter().all(|day| {
+            day["day"]
+                .as_str()
+                .is_some_and(|value| is_valid_day(&value.to_ascii_lowercase()))
+                && day.get("nthOfPeriod").is_none_or(|nth| {
+                    nth.as_i64().is_some_and(|nth| {
+                        nth == 0 || (monthly_display && (-53..=53).contains(&nth))
                     })
-            })
-        }
+                })
+        }),
         _ => false,
     }
 }

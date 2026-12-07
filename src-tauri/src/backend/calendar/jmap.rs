@@ -341,43 +341,35 @@ impl CalendarBackend for JmapCalendarBackend {
                     etag: None,
                 };
 
+                let object = ev
+                    .native_json
+                    .as_ref()
+                    .ok_or_else(|| Error::Sync("JMAP resource omitted native data".into()))?;
                 let native = crate::calendar::event_set::NativeCalendarResource {
                     protocol: "jmap".into(),
                     calendar_id: ev.calendar_id.clone(),
                     event_id: ev.id.clone(),
                     revision: ev.response_state.clone(),
-                    data: ev
-                        .native_json
-                        .as_ref()
-                        .ok_or_else(|| Error::Sync("JMAP resource omitted native data".into()))?
-                        .to_string(),
+                    data: object.to_string(),
                 };
                 let mirror = mirrors.entry(local_cal_id.clone()).or_default();
                 if ev.recurrence_kind == RecurrenceKind::Occurrence {
-                    let object = ev.native_json.as_ref().expect("validated native resource");
                     let base = object["baseEventId"].as_str();
-                    if events.iter().any(|event| {
+                    let has_master = events.iter().any(|event| {
                         Some(event.id.as_str()) == base
                             && event.calendar_id == ev.calendar_id
                             && event.recurrence_kind == RecurrenceKind::Series
-                    }) {
-                        mirror.push(db::calendar_sync::Resource {
-                            native,
-                            set: None,
-                            error: None,
-                        });
-                        continue;
-                    }
-                    // A stored iTIP instance may have no baseEventId. If a
-                    // same-calendar master is plausible, a separate row could
-                    // duplicate a generated occurrence of that master.
-                    if base.is_some()
-                        || events.iter().any(|event| {
-                            ev.uid.is_some()
-                                && event.uid == ev.uid
-                                && event.calendar_id == ev.calendar_id
-                                && event.recurrence_kind != RecurrenceKind::Occurrence
-                        })
+                    });
+                    // A stored instance can lack baseEventId. A same-calendar
+                    // UID match could make an independent projection a duplicate.
+                    if !has_master
+                        && (base.is_some()
+                            || events.iter().any(|event| {
+                                ev.uid.is_some()
+                                    && event.uid == ev.uid
+                                    && event.calendar_id == ev.calendar_id
+                                    && event.recurrence_kind != RecurrenceKind::Occurrence
+                            }))
                     {
                         mirror.push(db::calendar_sync::Resource::unsupported(
                             native,
@@ -385,7 +377,7 @@ impl CalendarBackend for JmapCalendarBackend {
                         ));
                         continue;
                     }
-                    if object["excluded"] == true {
+                    if has_master || object["excluded"] == true {
                         mirror.push(db::calendar_sync::Resource {
                             native,
                             set: None,
@@ -408,10 +400,8 @@ impl CalendarBackend for JmapCalendarBackend {
                         continue;
                     }
                 };
-                set.event.my_status = attendee_status_from_json(
-                    set.event.attendees_json.as_deref(),
-                    &account.email,
-                );
+                set.event.my_status =
+                    attendee_status_from_json(set.event.attendees_json.as_deref(), &account.email);
                 for item in &mut set.overrides {
                     if let Some(event) = &mut item.event {
                         event.my_status = attendee_status_from_json(
@@ -1402,20 +1392,32 @@ mod deferred_creation_tests {
         }
 
         JmapCalendarBackend
-            .sync(&CalendarBackendCtx { db: &db, services: &services }, &account)
+            .sync(
+                &CalendarBackendCtx {
+                    db: &db,
+                    services: &services,
+                },
+                &account,
+            )
             .await
             .unwrap();
 
         let conn = db.reader();
-        let events = db::calendar::list_events(
-            &conn, &account.id, None, "2026-09-01", "2026-11-01",
-        )
-        .unwrap();
+        let events =
+            db::calendar::list_events(&conn, &account.id, None, "2026-09-01", "2026-11-01")
+                .unwrap();
         assert_eq!(events.len(), 3);
         for event in events {
-            let set = db::calendar_sync::displayed_set(&conn, &event.id).unwrap().unwrap();
+            let set = db::calendar_sync::displayed_set(&conn, &event.id)
+                .unwrap()
+                .unwrap();
             let page = crate::calendar::actions::project_display(
-                &set, &event, "", "2026-09-01", "2026-11-01", 100,
+                &set,
+                &event,
+                "",
+                "2026-09-01",
+                "2026-11-01",
+                100,
             )
             .unwrap();
             let expected: &[&str] = match event.remote_id.as_deref().unwrap() {
@@ -1424,7 +1426,10 @@ mod deferred_creation_tests {
                 "detached" => {
                     assert_eq!(event.recurrence_kind, RecurrenceKind::Occurrence);
                     assert!(set.validate().is_err());
-                    assert_eq!(page.occurrences[0].recurrence_kind, RecurrenceKind::Occurrence);
+                    assert_eq!(
+                        page.occurrences[0].recurrence_kind,
+                        RecurrenceKind::Occurrence
+                    );
                     assert!(page.occurrences[0].selection.original_start.is_none());
                     &["2026-09-13"]
                 }

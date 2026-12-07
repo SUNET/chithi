@@ -18,7 +18,6 @@ import { addCalendarDays, calendarDay, eventOccursOnDay, monthGridDays, parseCal
 import { getDateInTimezone, getHourInTimezone, getMinutesInTimezone, startOfDayUTC } from "@/lib/datetime";
 import { useUiStore } from "@/stores/ui";
 import CalendarSidebar from "@/components/calendar/CalendarSidebar.vue";
-import ArchivedGraphNotice from "@/components/calendar/ArchivedGraphNotice.vue";
 import WeekView from "@/components/calendar/WeekView.vue";
 import MonthView from "@/components/calendar/MonthView.vue";
 import EventDetail from "@/components/calendar/EventDetail.vue";
@@ -242,12 +241,6 @@ function onMobileEventClick(event: CalendarEvent) {
 function formatCurrentDate(): string {
   const d = parseCalendarDay(calendarStore.displayDate);
   return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-}
-
-function loadingLabel(): string {
-  if (!calendarStore.navigationPending) return "Refreshing calendar…";
-  const date = parseCalendarDay(calendarStore.currentDate);
-  return `Loading ${date.toLocaleDateString(undefined, { month: "long", year: "numeric" })}…`;
 }
 
 function onTimeSlotClick(dateTime: string) {
@@ -503,36 +496,6 @@ onMounted(() => {
       </button>
     </div>
 
-    <div v-if="calendarStore.loading" class="calendar-load-status" role="status">
-      {{ loadingLabel() }}
-    </div>
-    <div v-if="calendarStore.loadError" class="calendar-load-error" role="alert">
-      {{ calendarStore.loadError }}
-      <button @click="calendarStore.retryNavigation()">Retry</button>
-    </div>
-    <ArchivedGraphNotice
-      :calendars="calendarStore.unacknowledgedArchivedGraphCalendars"
-      :error="calendarStore.archivedGraphCalendarsError"
-      :acknowledgement-error="calendarStore.archivedGraphAcknowledgementError"
-      :acknowledging="calendarStore.acknowledgingArchivedGraphCalendars"
-      @retry="calendarStore.retryNavigation()"
-      @acknowledge="calendarStore.acknowledgeArchivedGraphCalendars()"
-    />
-    <div v-if="calendarStore.unverifiedSeriesIds.length" class="calendar-incomplete" role="alert">
-      {{ calendarStore.unverifiedSeriesIds.length }} recurring series need a provider refresh.
-      Cached dates may be outdated or missing. Sync calendars to verify them.
-    </div>
-    <div v-if="calendarStore.unresolvedOccurrences.length" class="calendar-incomplete" role="alert">
-      {{ calendarStore.unresolvedOccurrences.length }} recurring event(s) could not be placed.
-      Some recurring dates may be incomplete until verified.
-      <button :disabled="calendarStore.repairingOccurrences || calendarStore.repairRetryAt !== null" @click="calendarStore.repairIncompleteOccurrences()">
-        {{ calendarStore.repairingOccurrences ? 'Verifying…' : 'Verify with provider' }}
-      </button>
-      <span v-if="calendarStore.repairRetryAt !== null">
-        Graph is throttling verification. Try again after {{ new Date(calendarStore.repairRetryAt).toLocaleString() }}.
-      </span>
-    </div>
-
     <!-- DAY VIEW -->
     <div v-if="calendarStore.displayViewMode === 'day'" ref="dayViewRef" class="day-view" :inert="calendarStore.navigationPending">
       <div
@@ -753,35 +716,6 @@ onMounted(() => {
       </div>
 
       <!-- Calendar grid -->
-      <div v-if="calendarStore.loading" class="calendar-load-status" role="status">
-        {{ loadingLabel() }}
-      </div>
-      <div v-if="calendarStore.loadError" class="calendar-load-error" role="alert">
-        {{ calendarStore.loadError }}
-        <button @click="calendarStore.retryNavigation()">Retry</button>
-      </div>
-      <ArchivedGraphNotice
-        :calendars="calendarStore.unacknowledgedArchivedGraphCalendars"
-        :error="calendarStore.archivedGraphCalendarsError"
-        :acknowledgement-error="calendarStore.archivedGraphAcknowledgementError"
-        :acknowledging="calendarStore.acknowledgingArchivedGraphCalendars"
-        @retry="calendarStore.retryNavigation()"
-        @acknowledge="calendarStore.acknowledgeArchivedGraphCalendars()"
-      />
-      <div v-if="calendarStore.unverifiedSeriesIds.length" class="calendar-incomplete" role="alert">
-        {{ calendarStore.unverifiedSeriesIds.length }} recurring series need a provider refresh.
-        Cached dates may be outdated or missing. Sync calendars to verify them.
-      </div>
-      <div v-if="calendarStore.unresolvedOccurrences.length" class="calendar-incomplete" role="alert">
-        {{ calendarStore.unresolvedOccurrences.length }} recurring event(s) could not be placed.
-        Some recurring dates may be incomplete until verified.
-        <button :disabled="calendarStore.repairingOccurrences || calendarStore.repairRetryAt !== null" @click="calendarStore.repairIncompleteOccurrences()">
-          {{ calendarStore.repairingOccurrences ? 'Verifying…' : 'Verify with provider' }}
-        </button>
-        <span v-if="calendarStore.repairRetryAt !== null">
-          Graph is throttling verification. Try again after {{ new Date(calendarStore.repairRetryAt).toLocaleString() }}.
-        </span>
-      </div>
       <div class="calendar-content" :inert="calendarStore.navigationPending">
         <WeekView
           v-if="calendarStore.displayViewMode === 'day' || calendarStore.displayViewMode === 'week'"
@@ -941,33 +875,6 @@ onMounted(() => {
 .calendar-content {
   flex: 1;
   overflow: hidden;
-}
-
-.calendar-load-status,
-.calendar-load-error,
-.calendar-incomplete {
-  flex-shrink: 0;
-  padding: 6px 14px;
-  font-size: 12px;
-  background: var(--color-bg-secondary);
-  color: var(--color-text-muted);
-}
-
-.calendar-load-error,
-.calendar-incomplete {
-  color: var(--color-text);
-}
-
-.calendar-load-error button,
-.calendar-incomplete button {
-  margin-left: 8px;
-  color: var(--color-accent);
-  text-decoration: underline;
-}
-
-.calendar-incomplete button:disabled {
-  opacity: 0.6;
-  cursor: wait;
 }
 
 /* ============================================================

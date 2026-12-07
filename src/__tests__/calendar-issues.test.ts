@@ -9,6 +9,8 @@ import { useAccountsStore } from "@/stores/accounts";
 import { useCalendarStore } from "@/stores/calendar";
 
 vi.mock("@/lib/tauri", () => ({
+  getEvents: vi.fn(),
+  listCalendarOccurrences: vi.fn(),
   syncCalendars: vi.fn(),
 }));
 
@@ -51,6 +53,44 @@ async function mountIssues(mobile = false) {
 }
 
 describe("Calendar issues", () => {
+  it.each([false, true])("shows refresh progress and keeps notice actions in the popup (mobile=%s)", async (mobile) => {
+    const { wrapper, calendar } = await mountIssues(mobile);
+    const retry = vi.spyOn(calendar, "retryNavigation").mockResolvedValue();
+    const verify = vi.spyOn(calendar, "repairIncompleteOccurrences").mockResolvedValue();
+    const acknowledge = vi.spyOn(calendar, "acknowledgeArchivedGraphCalendars").mockResolvedValue();
+    calendar.loading = true;
+    await nextTick();
+    expect(wrapper.get('[role="status"]').text()).toBe("Refreshing calendar…");
+    expect(wrapper.find("section").exists()).toBe(false);
+
+    vi.mocked(api.getEvents).mockRejectedValueOnce(new Error("Read failed"));
+    await expect(calendar.fetchEvents()).rejects.toThrow("Read failed");
+    calendar.unverifiedSeriesIds = ["series"];
+    calendar.unresolvedOccurrences = [{ event_id: "child", calendar_id: "calendar", account_id: "work" }];
+    calendar.archivedGraphCalendars = [{
+      id: "archived", account_id: "work", name: "Calendar",
+      retained_event_count: 245, replay_address_count: 3, acknowledged: false,
+    }];
+    await nextTick();
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    await wrapper.get('button[aria-label="Calendar issues"]').trigger("click");
+    const popup = wrapper.get("section");
+    expect(popup.text()).toContain("Could not load calendar dates");
+    expect(popup.text()).toContain("1 recurring series need a provider refresh");
+    expect(popup.text()).toContain("Some recurring dates may be incomplete until verified");
+    const archiveNotice = popup.get(".archived-graph-notice");
+    expect(archiveNotice.text()).toContain("245 cached event(s)");
+    for (const [label, action] of [
+      ["Retry", retry],
+      ["Verify with provider", verify],
+      ["Acknowledge", acknowledge],
+    ] as const) {
+      await popup.findAll("button").find((button) => button.text() === label)!.trigger("click");
+      expect(action).toHaveBeenCalledOnce();
+    }
+    wrapper.unmount();
+  });
+
   it.each([false, true])("shows sync and display details on demand (mobile=%s)", async (mobile) => {
     const { wrapper, calendar } = await mountIssues(mobile);
     const errors = Array.from({ length: 40 }, (_, index) => `Remote resource ${index} could not be displayed`);

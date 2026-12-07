@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from "vue";
 import { useRoute } from "vue-router";
+import ArchivedGraphNotice from "@/components/calendar/ArchivedGraphNotice.vue";
+import { parseCalendarDay } from "@/lib/calendar-days";
 import { useAccountsStore } from "@/stores/accounts";
 import { useCalendarStore } from "@/stores/calendar";
 
@@ -14,6 +16,13 @@ const trigger = ref<HTMLButtonElement | null>(null);
 const closeButton = ref<HTMLButtonElement | null>(null);
 const showDetails = ref(false);
 
+const isCalendar = computed(() => route.name === "calendar");
+const refreshLabel = computed(() => {
+  if (!isCalendar.value || !calendarStore.loading) return "";
+  if (!calendarStore.navigationPending) return "Refreshing calendar…";
+  const date = parseCalendarDay(calendarStore.currentDate);
+  return `Loading ${date.toLocaleDateString(undefined, { month: "long", year: "numeric" })}…`;
+});
 const issues = computed(() => [
   ...accountsStore.accounts.flatMap((account) => {
     if (!account.enabled) return [];
@@ -31,9 +40,15 @@ const expiredAccounts = computed(() => accountsStore.accounts.filter((account) =
 const hasSignInNotice = computed(() => expiredAccounts.value.some((account) =>
   !calendarStore.syncSignInRequired.get(account.id)?.dismissed,
 ));
-const showIndicator = computed(() =>
-  route.name === "calendar" && (issues.value.length > 0 || expiredAccounts.value.length > 0),
+const hasArchiveNotice = computed(() =>
+  calendarStore.unacknowledgedArchivedGraphCalendars.length > 0 ||
+  Boolean(calendarStore.archivedGraphCalendarsError || calendarStore.archivedGraphAcknowledgementError),
 );
+const showIndicator = computed(() => isCalendar.value && Boolean(
+  issues.value.length || expiredAccounts.value.length || calendarStore.loadError ||
+  calendarStore.unverifiedSeriesIds.length || calendarStore.unresolvedOccurrences.length ||
+  hasArchiveNotice.value,
+));
 const showPanel = computed(() => showIndicator.value && (showDetails.value || hasSignInNotice.value));
 
 watch(showIndicator, (visible) => {
@@ -65,6 +80,10 @@ async function toggleDetails() {
 </script>
 
 <template>
+  <span v-if="refreshLabel" class="calendar-refresh" :class="{ mobile }" role="status" :title="refreshLabel">
+    <span class="refresh-spinner" aria-hidden="true"></span>
+    <span class="refresh-label">{{ refreshLabel }}</span>
+  </span>
   <button
     v-if="showIndicator"
     ref="trigger"
@@ -96,9 +115,41 @@ async function toggleDetails() {
         </p>
         <p v-else>Some calendar events may be missing or out of date.</p>
       </header>
-      <ul v-if="showDetails && issues.length" class="issue-list" tabindex="0" aria-label="Issue details">
-        <li v-for="(issue, index) in issues" :key="index">{{ issue }}</li>
-      </ul>
+      <div v-if="showDetails" class="issue-details">
+        <p v-if="calendarStore.loadError" role="alert">
+          {{ calendarStore.loadError }}
+          <button type="button" class="detail-action" :disabled="calendarStore.loading" @click="calendarStore.retryNavigation()">Retry</button>
+        </p>
+        <p v-if="calendarStore.unverifiedSeriesIds.length">
+          {{ calendarStore.unverifiedSeriesIds.length }} recurring series need a provider refresh.
+          Cached dates may be outdated or missing. Sync calendars to verify them.
+        </p>
+        <p v-if="calendarStore.unresolvedOccurrences.length">
+          {{ calendarStore.unresolvedOccurrences.length }} recurring event(s) could not be placed.
+          Some recurring dates may be incomplete until verified.
+          <button
+            type="button"
+            class="detail-action"
+            :disabled="calendarStore.repairingOccurrences || calendarStore.repairRetryAt !== null"
+            @click="calendarStore.repairIncompleteOccurrences()"
+          >{{ calendarStore.repairingOccurrences ? 'Verifying…' : 'Verify with provider' }}</button>
+          <span v-if="calendarStore.repairRetryAt !== null">
+            Graph is throttling verification. Try again after {{ new Date(calendarStore.repairRetryAt).toLocaleString() }}.
+          </span>
+        </p>
+        <ArchivedGraphNotice
+          v-if="hasArchiveNotice"
+          :calendars="calendarStore.unacknowledgedArchivedGraphCalendars"
+          :error="calendarStore.archivedGraphCalendarsError"
+          :acknowledgement-error="calendarStore.archivedGraphAcknowledgementError"
+          :acknowledging="calendarStore.acknowledgingArchivedGraphCalendars"
+          @retry="calendarStore.retryNavigation()"
+          @acknowledge="calendarStore.acknowledgeArchivedGraphCalendars()"
+        />
+        <ul v-if="issues.length" class="issue-list" tabindex="0" aria-label="Issue details">
+          <li v-for="(issue, index) in issues" :key="index">{{ issue }}</li>
+        </ul>
+      </div>
       <footer>
         <button ref="closeButton" type="button" class="panel-action" @click="closePanel">
           {{ expiredAccounts.length && !showDetails ? "Dismiss" : "Close" }}
@@ -112,6 +163,47 @@ async function toggleDetails() {
 </template>
 
 <style scoped>
+.calendar-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.refresh-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .refresh-spinner {
+    animation: calendar-refresh-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes calendar-refresh-spin {
+  to { transform: rotate(360deg); }
+}
+
+.calendar-refresh.mobile {
+  position: absolute;
+  top: 6px;
+  left: 3px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.calendar-refresh.mobile .refresh-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .issues-trigger {
   color: var(--color-warning-text);
   border-radius: var(--radius);
@@ -190,8 +282,24 @@ p {
   color: var(--color-text-secondary);
 }
 
+.issue-details {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.detail-action {
+  margin-left: 4px;
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.detail-action:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .issue-list {
-  margin: 12px 0 0;
   padding-inline-start: 20px;
 }
 

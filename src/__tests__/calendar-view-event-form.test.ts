@@ -3,6 +3,10 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { nextTick } from "vue";
 
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+
 vi.mock("@/lib/tauri", () => ({
   listRoomSuggestions: vi.fn().mockResolvedValue([]),
   checkRoomAvailability: vi.fn(),
@@ -149,7 +153,6 @@ describe("CalendarView responsive event form lifecycle", () => {
 
     await wrapper.find("[data-testid=cal-btn-next]").trigger("click");
     expect(wrapper.find(".current-date").text()).toBe("April 2026");
-    expect(wrapper.find("[role=status]").text()).toContain("Loading May 2026");
     expect(wrapper.find("[data-testid=cal-month-cell-2026-04-07]").exists()).toBe(true);
     expect(wrapper.find("[data-testid=cal-event-april]").exists()).toBe(true);
     expect(wrapper.find(".calendar-content").attributes("inert")).toBeDefined();
@@ -194,17 +197,13 @@ describe("CalendarView responsive event form lifecycle", () => {
     wrapper.unmount();
   });
 
-  it("keeps the incomplete-series warning visible and offers verification", async () => {
+  it.each([1280, 390])("keeps refresh and notices out of the calendar layout (width=%s)", async (width) => {
+    usePlatformStore().width = width;
     const calendarStore = useCalendarStore();
-    calendarStore.viewMode = "month";
-    calendarStore.unresolvedOccurrences = [{
-      event_id: "child", calendar_id: "calendar", account_id: "calendar-account",
-    }];
     vi.spyOn(calendarStore, "fetchCalendars").mockResolvedValue();
     vi.spyOn(calendarStore, "fetchEvents").mockResolvedValue();
     vi.spyOn(calendarStore, "syncCalendars").mockResolvedValue();
     vi.spyOn(calendarStore, "startCalendarSync").mockResolvedValue();
-    const verify = vi.spyOn(calendarStore, "repairIncompleteOccurrences").mockResolvedValue();
     const wrapper = mount(CalendarView, {
       global: { stubs: {
         CalendarSidebar: true, WeekView: true, MonthView: true,
@@ -213,12 +212,19 @@ describe("CalendarView responsive event form lifecycle", () => {
       } },
     });
     await flushPromises();
-    const warning = wrapper.find(".calendar-incomplete");
-    expect(warning.attributes("role")).toBe("alert");
-    expect(warning.text()).toContain("Some recurring dates may be incomplete until verified");
-    await warning.find("button").trigger("click");
-    expect(verify).toHaveBeenCalledOnce();
-    expect(wrapper.find(".calendar-incomplete").exists()).toBe(true);
+    const gridSelector = width === 390 ? ".week-view" : ".calendar-content";
+    const grid = wrapper.get(gridSelector).element;
+    const gridSibling = grid.previousElementSibling;
+    calendarStore.loading = true;
+    calendarStore.unresolvedOccurrences = [{
+      event_id: "child", calendar_id: "calendar", account_id: "calendar-account",
+    }];
+    calendarStore.archivedGraphCalendarsError = "Could not check archived Graph calendars.";
+    await nextTick();
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.get(gridSelector).element).toBe(grid);
+    expect(grid.previousElementSibling).toBe(gridSibling);
     wrapper.unmount();
   });
 
@@ -262,48 +268,6 @@ describe("CalendarView responsive event form lifecycle", () => {
     await flushPromises();
     expect(wrapper.text()).not.toContain("unsupported RRULE");
     expect(wrapper.text()).toContain("(No title)");
-    wrapper.unmount();
-  });
-
-  it("shows archived Graph data outside the sidebar on desktop and mobile", async () => {
-    const calendarStore = useCalendarStore();
-    calendarStore.archivedGraphCalendars = [{
-      id: "archived", account_id: "calendar-account", name: "Calendar",
-      retained_event_count: 245, replay_address_count: 3,
-      acknowledged: false,
-    }];
-    vi.spyOn(calendarStore, "fetchCalendars").mockResolvedValue();
-    vi.spyOn(calendarStore, "fetchEvents").mockResolvedValue();
-    vi.spyOn(calendarStore, "syncCalendars").mockResolvedValue();
-    vi.spyOn(calendarStore, "startCalendarSync").mockResolvedValue();
-    const wrapper = mount(CalendarView, {
-      global: { stubs: {
-        CalendarSidebar: true, WeekView: true, MonthView: true,
-        EventDetail: true, MobileAppBar: true, MobileIconButton: true,
-        EventForm: true,
-      } },
-    });
-    await flushPromises();
-    const notice = wrapper.get(".archived-graph-notice");
-    expect(notice.attributes("role")).toBe("alert");
-    expect(notice.text()).toContain("not shown in the live calendar");
-    expect(notice.text()).toContain("245 cached event(s)");
-    expect(notice.get("button").text()).toBe("Acknowledge");
-    expect(wrapper.findAll("calendar-sidebar-stub")).toHaveLength(1);
-
-    usePlatformStore().width = 500;
-    await nextTick();
-    expect(wrapper.findAll(".archived-graph-notice")).toHaveLength(1);
-    expect(wrapper.get(".archived-graph-notice").text()).toContain("245 cached event(s)");
-    vi.mocked(api.listArchivedGraphCalendars).mockResolvedValueOnce([{
-      ...calendarStore.archivedGraphCalendars[0], acknowledged: true,
-    }]);
-    await wrapper.get(".archived-graph-notice button").trigger("click");
-    await flushPromises();
-    expect(api.acknowledgeArchivedGraphCalendar).toHaveBeenCalledWith(
-      "calendar-account", "archived");
-    expect(wrapper.find(".archived-graph-notice").exists()).toBe(false);
-    expect(calendarStore.archivedGraphCalendars).toHaveLength(1);
     wrapper.unmount();
   });
 
