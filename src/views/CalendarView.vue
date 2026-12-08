@@ -589,6 +589,7 @@ onMounted(() => {
     <!-- WEEK VIEW -->
     <div v-else-if="calendarStore.displayViewMode === 'week'" class="week-view" :inert="calendarStore.navigationPending">
       <div class="week-strip">
+        <div class="hour-column" aria-hidden="true"></div>
         <button
           v-for="d in weekDates()"
           :key="d.toISOString()"
@@ -980,6 +981,9 @@ onMounted(() => {
   font-size: 11px;
   font-weight: 600;
   color: #fff;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -1088,18 +1092,20 @@ onMounted(() => {
 .week-strip {
   flex-shrink: 0;
   display: flex;
-  justify-content: space-between;
-  padding: 8px 12px;
+  padding: 8px 0;
   background: var(--color-bg);
   border-bottom: 1px solid var(--color-divider, #e9e0cd);
 }
 
 .week-day {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   border: 0;
+  border-left: 1px solid transparent;
   background: transparent;
   cursor: pointer;
 }
@@ -1134,6 +1140,13 @@ onMounted(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.week-strip,
+.week-all-day {
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 .week-all-day {
@@ -1152,9 +1165,6 @@ onMounted(() => {
 .week-all-day-cell .all-day-chip {
   display: block;
   width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The hour-column carries the in-flow 1056px height (24 × 44px hour-slots);

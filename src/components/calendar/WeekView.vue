@@ -568,8 +568,14 @@ onUnmounted(() => {
   letter-spacing: 0.3px;
 }
 
-.all-day-cell {
+.all-day-cell,
+.day-header,
+.day-column {
   flex: 1;
+  min-width: 0;
+}
+
+.all-day-cell {
   padding: 3px 2px;
   border-left: 1px solid var(--color-border);
   display: flex;
@@ -587,9 +593,7 @@ onUnmounted(() => {
   padding: 2px 6px;
   border-radius: 4px;
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 
@@ -602,7 +606,6 @@ onUnmounted(() => {
 }
 
 .day-header {
-  flex: 1;
   text-align: center;
   padding: 8px 0 10px;
   border-left: 1px solid var(--color-border);
@@ -682,14 +685,23 @@ onUnmounted(() => {
 .time-grid {
   flex: 1;
   overflow-y: scroll;
+  scrollbar-gutter: stable;
   display: flex;
   align-items: flex-start;
   min-height: 0;
 }
 
+@supports (scrollbar-gutter: stable) {
+  .all-day-row,
+  .day-headers {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    padding-right: 0;
+  }
+}
+
 .day-column {
   position: relative;
-  flex: 1;
   align-self: stretch;
   height: calc(24 * var(--hour-height));
   border-left: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);

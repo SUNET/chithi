@@ -10,7 +10,7 @@ const emit = defineEmits<{ close: [] }>();
       <div class="modal" :class="modalClass" v-bind="$attrs">
         <div class="modal-header">
           <h3>{{ title }}</h3>
-          <button class="modal-close" @click="emit('close')">&times;</button>
+          <button type="button" class="modal-close" aria-label="Close" @click="emit('close')">&times;</button>
         </div>
         <div class="modal-body">
           <slot />

@@ -103,6 +103,17 @@ pub fn is_rrule_only_series(ical_text: &str) -> bool {
 /// values. A small component splitter is used only to retain each group's raw
 /// VEVENTs and shared VTIMEZONE definitions for recurrence fidelity.
 pub fn parse_ical_event_groups(ical_text: &str) -> Result<Vec<IcalEventGroup>, String> {
+    parse_event_groups(ical_text, false)
+}
+
+pub fn parse_ical_attachment_groups(ical_text: &str) -> Result<Vec<IcalEventGroup>, String> {
+    parse_event_groups(ical_text, true)
+}
+
+fn parse_event_groups(
+    ical_text: &str,
+    for_attachment_import: bool,
+) -> Result<Vec<IcalEventGroup>, String> {
     let invites = parse_ical_data(ical_text);
     if invites.is_empty() {
         return Err("The attachment does not contain any valid events".into());
@@ -127,18 +138,28 @@ pub fn parse_ical_event_groups(ical_text: &str) -> Result<Vec<IcalEventGroup>, S
         .map(|(uid, indices)| {
             let representative_index = indices
                 .iter()
-                .copied()
-                .find(|index| invites[*index].recurrence_kind != RecurrenceKind::Occurrence)
-                .unwrap_or(indices[0]);
-            let raw = build_personal_calendar(&parts, &indices);
-            let reparsed = parse_ical_data(&raw);
+                .position(|&index| invites[index].recurrence_kind != RecurrenceKind::Occurrence)
+                .unwrap_or(0);
+            let raw = build_personal_calendar(&parts, &indices, for_attachment_import);
+            let mut reparsed = parse_ical_data(&raw);
             if reparsed.len() != indices.len() || reparsed.iter().any(|event| event.uid != uid) {
                 return Err(format!(
                     "The calendar event with UID '{uid}' could not be isolated safely"
                 ));
             }
+            let mut representative = invites[indices[representative_index]].clone();
+            if for_attachment_import {
+                // Classify the resource that will be created, while retaining the
+                // original METHOD and attendee metadata for the import preview.
+                let isolated = reparsed.swap_remove(representative_index);
+                representative.recurrence_kind = isolated.recurrence_kind;
+                representative.dtend = isolated.dtend;
+                representative.summary = representative
+                    .summary
+                    .filter(|title| !title.trim().is_empty());
+            }
             Ok(IcalEventGroup {
-                representative: invites[representative_index].clone(),
+                representative,
                 component_count: indices.len(),
                 ical_raw: raw,
             })
@@ -237,7 +258,7 @@ fn property_name(line: &str) -> Option<&str> {
     Some(&line[..end])
 }
 
-fn strip_event_scheduling(block: &[String]) -> Vec<String> {
+fn personal_event_lines(block: &[String], for_attachment_import: bool) -> Vec<String> {
     let mut depth = 0usize;
     block
         .iter()
@@ -247,26 +268,64 @@ fn strip_event_scheduling(block: &[String]) -> Vec<String> {
             if component_marker(trimmed, "BEGIN").is_some() {
                 depth += 1;
             }
-            let scheduling_property = current_depth == 1
-                && property_name(trimmed).is_some_and(|name| {
-                    name.eq_ignore_ascii_case("ORGANIZER") || name.eq_ignore_ascii_case("ATTENDEE")
-                });
             if component_marker(trimmed, "END").is_some() {
                 depth = depth.saturating_sub(1);
             }
-            (!scheduling_property).then(|| line.clone())
+            if current_depth == 1 {
+                match property_name(trimmed)
+                    .map(str::to_ascii_uppercase)
+                    .as_deref()
+                {
+                    Some("ORGANIZER" | "ATTENDEE") => return None,
+                    Some("DTEND") if for_attachment_import => {
+                        if let Some(normalized) = normalize_midnight_end(trimmed) {
+                            return Some(normalized);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Some(line.clone())
         })
         .collect()
 }
 
-fn build_personal_calendar(parts: &SplitCalendar, event_indices: &[usize]) -> String {
+fn normalize_midnight_end(line: &str) -> Option<String> {
+    let separator = property_value_separator(line)?;
+    let value = &line[separator + 1..];
+    let (time, suffix) = value
+        .strip_suffix('Z')
+        .map_or((value, ""), |time| (time, "Z"));
+    let date = time.strip_suffix("T240000")?;
+    if date.len() != 8 || !date.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let next_day = chrono::NaiveDate::parse_from_str(date, "%Y%m%d")
+        .ok()?
+        .succ_opt()?;
+    // Some itinerary exporters use hour 24 for midnight at the end of the date.
+    Some(format!(
+        "{}:{}T000000{suffix}",
+        &line[..separator],
+        next_day.format("%Y%m%d")
+    ))
+}
+
+fn build_personal_calendar(
+    parts: &SplitCalendar,
+    event_indices: &[usize],
+    for_attachment_import: bool,
+) -> String {
     let mut lines = vec!["BEGIN:VCALENDAR".to_string()];
     lines.extend(parts.properties.iter().cloned());
     for timezone in &parts.timezones {
         lines.extend(timezone.iter().cloned());
     }
     for index in event_indices {
-        lines.extend(strip_event_scheduling(&parts.events[*index]));
+        lines.extend(personal_event_lines(
+            &parts.events[*index],
+            for_attachment_import,
+        ));
     }
     lines.push("END:VCALENDAR".to_string());
     format!("{}\r\n", lines.join("\r\n"))

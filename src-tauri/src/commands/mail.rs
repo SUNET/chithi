@@ -895,6 +895,18 @@ pub(crate) fn read_attachment_contents(
     message_id: &str,
     attachment_index: u32,
 ) -> Result<Vec<u8>> {
+    with_attachment(state, account_id, message_id, attachment_index, |part| {
+        part.contents().to_vec()
+    })
+}
+
+pub(super) fn with_attachment<T>(
+    state: &AppState,
+    account_id: &str,
+    message_id: &str,
+    attachment_index: u32,
+    extract: impl FnOnce(&mail_parser::MessagePart<'_>) -> T,
+) -> Result<T> {
     let maildir_path = {
         let conn = state.db.reader();
         let (mp, _, _, _, _, _, _) =
@@ -904,11 +916,10 @@ pub(crate) fn read_attachment_contents(
 
     if BodyLocation::from_persisted(&maildir_path).needs_fetch() {
         return Err(Error::Other(
-            "Attachment save not supported for messages without local body".to_string(),
+            "The attachment is unavailable until the message body is downloaded".to_string(),
         ));
     }
 
-    // Extract attachment bytes first, before showing dialog
     let full_path = crate::path_validation::resolve_under(&state.data_dir, &maildir_path)?;
     let raw = std::fs::read(&full_path)
         .map_err(|e| Error::Other(format!("Failed to read message file: {}", e)))?;
@@ -922,7 +933,7 @@ pub(crate) fn read_attachment_contents(
         .nth(attachment_index as usize)
         .ok_or_else(|| Error::Other(format!("Attachment index {} not found", attachment_index)))?;
 
-    Ok(attachment.contents().to_vec())
+    Ok(extract(attachment))
 }
 
 /// Extract an attachment from a message and save it.
@@ -942,15 +953,25 @@ pub async fn save_attachment(
         message_id,
     );
 
-    let contents = read_attachment_contents(&state, &account_id, &message_id, attachment_index)?;
+    #[cfg(target_os = "ios")]
+    {
+        let _ = suggested_filename;
+        super::attachment_files::export(&app, &state, &account_id, &message_id, attachment_index)
+            .await
+    }
 
-    prompt_save_and_stream(
-        &app,
-        &suggested_filename,
-        "attachment",
-        std::io::Cursor::new(contents),
-    )
-    .await
+    #[cfg(not(target_os = "ios"))]
+    {
+        let contents =
+            read_attachment_contents(&state, &account_id, &message_id, attachment_index)?;
+        prompt_save_and_stream(
+            &app,
+            &suggested_filename,
+            "attachment",
+            std::io::Cursor::new(contents),
+        )
+        .await
+    }
 }
 
 /// Open the native save-as dialog with `suggested_filename`, then atomically
@@ -987,6 +1008,17 @@ async fn prompt_save_and_stream<R: std::io::Read>(
         Some(path) => path,
         None => return Ok(()),
     };
+
+    #[cfg(target_os = "android")]
+    if matches!(&dest, tauri_plugin_dialog::FilePath::Url(url) if url.scheme() == "content") {
+        use tauri_plugin_fs::{FsExt, OpenOptions};
+
+        let mut options = OpenOptions::new();
+        options.write(true).truncate(true);
+        let mut file = app.fs().open(dest, options)?;
+        std::io::copy(&mut reader, &mut file)?;
+        return Ok(());
+    }
 
     let dest_path = dest
         .as_path()

@@ -68,17 +68,22 @@ clearurls = "0.0.4"
 # (honors $TUMPA_DIR / $TUMPA_KEYSTORE).
 libtumpa = { version = "0.4.1", default-features = false, features = ["card", "network"] }
 zeroize = { version = "1", features = ["derive"] }
+tempfile = "3.27.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.18"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+open = { version = "5.3.5", features = ["shellexecute-on-windows"] }
 
 # Mobile (Android) — compile OpenSSL from source since the NDK doesn't ship one.
 [target.'cfg(target_os = "android")'.dependencies]
 openssl = { version = "0.10", features = ["vendored"] }
 jni = "0.21"
+tauri-plugin-fs = "2"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-
-[dev-dependencies]
-tempfile = "3.27.0"

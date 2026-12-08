@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod actions;
 pub mod app;
+pub mod attachment_files;
 pub mod attachments;
 pub mod calendar;
 pub mod calendar_actions;

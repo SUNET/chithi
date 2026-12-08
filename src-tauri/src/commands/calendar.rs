@@ -2845,7 +2845,7 @@ fn read_calendar_attachment_groups(
     let text = String::from_utf8(contents).map_err(|_| {
         crate::error::Error::Other("The calendar attachment is not valid UTF-8".into())
     })?;
-    let groups = ical::parse_ical_event_groups(&text).map_err(crate::error::Error::Other)?;
+    let groups = ical::parse_ical_attachment_groups(&text).map_err(crate::error::Error::Other)?;
     if groups.len() > MAX_CALENDAR_IMPORT_EVENTS {
         return Err(crate::error::Error::Other(format!(
             "Calendar attachments containing more than {MAX_CALENDAR_IMPORT_EVENTS} events cannot be imported"
@@ -6583,6 +6583,51 @@ mod tests {
         ical::parse_ical_event_groups(ical)
             .expect("parse import fixture")
             .remove(0)
+    }
+
+    #[test]
+    fn graph_import_accepts_independent_events_in_one_attachment() {
+        let groups = ical::parse_ical_attachment_groups(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//EN\r\n\
+             BEGIN:VEVENT\r\nUID:one@example.test\r\nDTSTAMP:20260901T120000Z\r\n\
+             DTSTART:20260914T080000Z\r\nDTEND:20260914T090000Z\r\nSUMMARY:Flight\r\nEND:VEVENT\r\n\
+             BEGIN:VEVENT\r\nUID:two@example.test\r\nDTSTAMP:20260901T120000Z\r\n\
+             DTSTART:20260914T000000\r\nDTEND:20260914T240000\r\nSUMMARY:\r\nEND:VEVENT\r\n\
+             BEGIN:VEVENT\r\nUID:series@example.test\r\nDTSTAMP:20260901T120000Z\r\n\
+             DTSTART:20260914T080000Z\r\nDTEND:20260914T090000Z\r\nSUMMARY:Series\r\n\
+             RRULE:FREQ=WEEKLY;COUNT=3\r\nEXDATE:20260921T080000Z\r\nEND:VEVENT\r\n\
+             END:VCALENDAR\r\n",
+        )
+        .unwrap();
+        let calendar = Calendar {
+            id: "calendar".into(),
+            account_id: "account".into(),
+            name: "Calendar".into(),
+            color: "#123456".into(),
+            is_default: true,
+            remote_id: Some("remote-calendar".into()),
+            is_subscribed: true,
+        };
+        let backend = crate::backend::calendar::for_protocol("graph");
+        assert_eq!(groups.len(), 3);
+        for group in &groups[..2] {
+            assert_eq!(
+                group.representative.recurrence_kind,
+                RecurrenceKind::Standalone
+            );
+            assert_eq!(
+                import_group_error(group, &calendar, backend, "message"),
+                None
+            );
+        }
+        let overnight = imported_event_for_validation(&groups[1], &calendar, "message");
+        assert_eq!(overnight.title, "(No title)");
+        assert_eq!(overnight.end_time, "2026-09-15T00:00:00Z");
+        assert!(groups[1].ical_raw.contains("DTEND:20260915T000000\r\n"));
+        assert_eq!(
+            import_group_error(&groups[2], &calendar, backend, "message").as_deref(),
+            Some("This provider cannot preserve recurrence exceptions or additional dates"),
+        );
     }
 
     #[test]

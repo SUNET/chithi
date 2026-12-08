@@ -123,6 +123,14 @@ export function deleteFolder(
   return invoke("delete_folder", { accountId, folderPath });
 }
 
+export function openAttachment(
+  accountId: string,
+  messageId: string,
+  attachmentIndex: number,
+): Promise<void> {
+  return invoke("open_attachment", { accountId, messageId, attachmentIndex });
+}
+
 export function saveAttachment(
   accountId: string,
   messageId: string,

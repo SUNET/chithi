@@ -12,6 +12,7 @@ vi.mock("@/lib/tauri", () => ({
   listCalendarImportTargets: vi.fn(),
   previewCalendarAttachment: vi.fn(),
   importCalendarAttachment: vi.fn(),
+  openAttachment: vi.fn().mockResolvedValue(undefined),
   saveAttachment: vi.fn().mockResolvedValue(undefined),
   listCalendars: vi.fn(),
   listArchivedGraphCalendars: vi.fn().mockResolvedValue([]),
@@ -102,6 +103,7 @@ const previews: CalendarImportPreview[] = [
 ];
 
 let wrapper: VueWrapper | null = null;
+const attachmentDialog = '[role="dialog"][aria-label^="Attachment actions:"]';
 
 function mountReader(attachment: Attachment) {
   const accountsStore = useAccountsStore();
@@ -129,6 +131,20 @@ function mountReader(attachment: Attachment) {
   messagesStore.activeMessage = message;
   wrapper = mount(MessageReader, { attachTo: document.body });
   return wrapper;
+}
+
+async function chooseAttachmentAction(reader: VueWrapper, index: number, label: string) {
+  await reader.get(`[data-testid="attachment-${index}"]`).trigger("click");
+  await flushPromises();
+  clickAttachmentAction(label);
+  await flushPromises();
+}
+
+function clickAttachmentAction(label: string) {
+  const buttons = document.body.querySelectorAll<HTMLButtonElement>(`${attachmentDialog} button`);
+  const action = Array.from(buttons).find((button) => button.textContent?.trim() === label);
+  expect(action).toBeDefined();
+  action!.click();
 }
 
 beforeEach(() => {
@@ -159,8 +175,7 @@ describe("MessageReader calendar attachments", () => {
       size: 1024,
     });
 
-    await reader.get('[data-testid="attachment-4"]').trigger("click");
-    await flushPromises();
+    await chooseAttachmentAction(reader, 4, "Import to Chithi");
 
     expect(api.saveAttachment).not.toHaveBeenCalled();
     expect(api.previewCalendarAttachment).toHaveBeenCalledWith(
@@ -203,12 +218,11 @@ describe("MessageReader calendar attachments", () => {
 
     await reader.get('[data-testid="attachment-2"]').trigger("click");
     await flushPromises();
-    const download = Array.from(document.body.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Download instead"),
-    ) as HTMLButtonElement | undefined;
-    download?.click();
+    expect(document.body.querySelector(attachmentDialog)?.textContent).toContain("Import to Chithi");
+    clickAttachmentAction("Download");
     await flushPromises();
 
+    expect(api.previewCalendarAttachment).not.toHaveBeenCalled();
     expect(api.saveAttachment).toHaveBeenCalledWith(
       "acc1",
       "message1",
@@ -217,7 +231,7 @@ describe("MessageReader calendar attachments", () => {
     );
   });
 
-  it("continues to save ordinary attachments directly", async () => {
+  it("opens an ordinary attachment only after the user chooses Open", async () => {
     const reader = mountReader({
       index: 1,
       filename: "notes.txt",
@@ -227,8 +241,32 @@ describe("MessageReader calendar attachments", () => {
 
     await reader.get('[data-testid="attachment-1"]').trigger("click");
     await flushPromises();
+    expect(api.openAttachment).not.toHaveBeenCalled();
+    expect(api.saveAttachment).not.toHaveBeenCalled();
+    clickAttachmentAction("Open");
+    await flushPromises();
 
     expect(api.previewCalendarAttachment).not.toHaveBeenCalled();
+    expect(api.saveAttachment).not.toHaveBeenCalled();
+    expect(api.openAttachment).toHaveBeenCalledWith("acc1", "message1", 1);
+    expect(document.body.querySelector(attachmentDialog)).toBeNull();
+  });
+
+  it("keeps Download available after the system cannot open an attachment", async () => {
+    vi.mocked(api.openAttachment).mockRejectedValueOnce("No app could open this file.");
+    const reader = mountReader({
+      index: 1,
+      filename: "notes.txt",
+      content_type: "text/plain",
+      size: 32,
+    });
+
+    await chooseAttachmentAction(reader, 1, "Open");
+    expect(document.body.querySelector(`${attachmentDialog} [role="alert"]`)?.textContent)
+      .toContain("No app could open");
+    clickAttachmentAction("Download");
+    await flushPromises();
+
     expect(api.saveAttachment).toHaveBeenCalledWith(
       "acc1",
       "message1",
@@ -245,8 +283,7 @@ describe("MessageReader calendar attachments", () => {
       size: 100,
     });
 
-    await reader.get('[data-testid="attachment-0"]').trigger("click");
-    await flushPromises();
+    await chooseAttachmentAction(reader, 0, "Import to Chithi");
 
     expect(
       document.body
@@ -273,8 +310,7 @@ describe("MessageReader calendar attachments", () => {
       size: 100,
     });
 
-    await reader.get('[data-testid="attachment-0"]').trigger("click");
-    await flushPromises();
+    await chooseAttachmentAction(reader, 0, "Import to Chithi");
 
     expect(document.body.textContent).toContain("January 15, 2026");
     expect(document.body.textContent).not.toContain("January 14, 2026");
@@ -312,8 +348,7 @@ describe("MessageReader calendar attachments", () => {
       size: 100,
     });
 
-    await reader.get('[data-testid="attachment-0"]').trigger("click");
-    await flushPromises();
+    await chooseAttachmentAction(reader, 0, "Import to Chithi");
     expect(api.previewCalendarAttachment).toHaveBeenLastCalledWith(
       "acc1",
       "message1",

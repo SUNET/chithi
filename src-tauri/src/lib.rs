@@ -32,7 +32,10 @@ const EXIT_ALLOWED: u8 = 2;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init());
+    let app = builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -83,6 +86,7 @@ pub fn run() {
             commands::mail::create_folder,
             commands::mail::delete_folder,
             commands::mail::save_attachment,
+            commands::attachment_files::open_attachment,
             commands::mail::save_message_as_eml,
             commands::sync_cmd::trigger_sync,
             commands::sync_cmd::sync_folder,

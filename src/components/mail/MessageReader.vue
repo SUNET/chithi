@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useMessagesStore } from "@/stores/messages";
 import { useUiStore } from "@/stores/ui";
 import { useAccountsStore } from "@/stores/accounts";
@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types";
 import InviteCard from "@/components/calendar/InviteCard.vue";
 import CalendarImportDialog from "@/components/calendar/CalendarImportDialog.vue";
+import ModalShell from "@/components/common/ModalShell.vue";
 import ContactFormModal from "@/components/contacts/ContactFormModal.vue";
 import { openComposeWindow } from "@/lib/compose-window";
 import { parseMailto } from "@/lib/mailto";
@@ -41,6 +42,11 @@ const showHtml = computed({
 const invites = ref<ParsedInvite[]>([]);
 const inviteSourceAccountId = ref<string | null>(null);
 const calendarAttachment = ref<Attachment | null>(null);
+const attachmentCancel = ref<HTMLButtonElement | null>(null);
+let attachmentTrigger: HTMLElement | null = null;
+const selectedAttachment = ref<Attachment | null>(null);
+const attachmentBusy = ref(false);
+const attachmentError = ref("");
 
 // Remote images: per-message, not persisted
 const imagesHtml = ref<string | null>(null);
@@ -55,11 +61,12 @@ const hasRemoteImages = computed(() => {
 // Reset per-message state when switching messages. The HTML/plain choice
 // is preserved in uiStore.preferHtmlBody and intentionally not touched.
 watch(
-  () => messagesStore.activeMessageId,
+  [() => accountsStore.activeAccountId, () => messagesStore.activeMessageId],
   () => {
     invites.value = [];
     inviteSourceAccountId.value = null;
     calendarAttachment.value = null;
+    closeAttachmentDialog();
     imagesHtml.value = null;
     loadingImages.value = false;
     decryptedOverlay.value = null;
@@ -407,28 +414,6 @@ function handleContextMenu(event: MouseEvent) {
   event.preventDefault();
 }
 
-// --- Attachment save ---
-const savingAttachment = ref<number | null>(null);
-
-async function saveAttachment(index: number, filename: string | null) {
-  const accountId = accountsStore.activeAccountId;
-  const messageId = messagesStore.activeMessageId;
-  if (!accountId || !messageId) return;
-
-  savingAttachment.value = index;
-  try {
-    // The save dialog is opened by the backend — the renderer only sends
-    // a suggested filename, never a path.
-    await api.saveAttachment(accountId, messageId, index, filename || "attachment");
-    showToast("Attachment saved");
-  } catch (e) {
-    const msg = String(e);
-    if (!msg.includes("cancelled")) showToast("Failed to save: " + msg);
-  } finally {
-    savingAttachment.value = null;
-  }
-}
-
 function isCalendarAttachment(attachment: Attachment): boolean {
   const filename = attachment.filename?.trim().toLowerCase() ?? "";
   const contentType = attachment.content_type
@@ -438,19 +423,78 @@ function isCalendarAttachment(attachment: Attachment): boolean {
   return filename.endsWith(".ics") || contentType === "text/calendar";
 }
 
-function openAttachment(attachment: Attachment) {
-  if (isCalendarAttachment(attachment)) {
-    calendarAttachment.value = attachment;
-    return;
+async function chooseAttachment(attachment: Attachment, event: MouseEvent) {
+  attachmentTrigger = event.currentTarget as HTMLElement;
+  selectedAttachment.value = attachment;
+  await nextTick();
+  attachmentCancel.value?.focus();
+}
+
+function closeAttachmentDialog(restoreFocus = false) {
+  selectedAttachment.value = null;
+  attachmentError.value = "";
+  attachmentBusy.value = false;
+  const trigger = attachmentTrigger;
+  attachmentTrigger = null;
+  if (restoreFocus) void nextTick(() => trigger?.focus());
+}
+
+function onAttachmentDialogKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!attachmentBusy.value) closeAttachmentDialog(true);
   }
-  void saveAttachment(attachment.index, attachment.filename);
+  if (event.key !== "Tab") return;
+  const buttons = (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+  const from = event.shiftKey ? first : last;
+  if (document.activeElement === from) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
+}
+
+async function actOnAttachment(action: "open" | "download") {
+  const attachment = selectedAttachment.value;
+  const accountId = accountsStore.activeAccountId;
+  const messageId = messagesStore.activeMessageId;
+  if (!attachment || !accountId || !messageId || attachmentBusy.value) return;
+
+  attachmentBusy.value = true;
+  attachmentError.value = "";
+  try {
+    if (action === "open") {
+      await api.openAttachment(accountId, messageId, attachment.index);
+    } else {
+      await api.saveAttachment(accountId, messageId, attachment.index, attachment.filename || "attachment");
+    }
+    if (selectedAttachment.value === attachment) closeAttachmentDialog(true);
+  } catch (error) {
+    if (selectedAttachment.value === attachment) {
+      attachmentError.value = `Could not ${action} attachment: ${String(error)}`;
+      attachmentBusy.value = false;
+    }
+  }
+}
+
+function importSelectedAttachment() {
+  calendarAttachment.value = selectedAttachment.value;
+  closeAttachmentDialog();
 }
 
 async function downloadCalendarAttachment() {
   const attachment = calendarAttachment.value;
-  if (!attachment) return;
+  const accountId = accountsStore.activeAccountId;
+  const messageId = messagesStore.activeMessageId;
+  if (!attachment || !accountId || !messageId) return;
   calendarAttachment.value = null;
-  await saveAttachment(attachment.index, attachment.filename);
+  try {
+    await api.saveAttachment(accountId, messageId, attachment.index, attachment.filename || "attachment");
+  } catch (error) {
+    showToast("Could not download attachment: " + String(error));
+  }
 }
 
 function onCalendarImported(result: CalendarImportResult) {
@@ -843,12 +887,12 @@ async function markSpam() {
             :key="att.index"
             class="attachment-chip"
             :data-testid="`attachment-${att.index}`"
-            :disabled="savingAttachment === att.index"
-            :title="isCalendarAttachment(att) ? 'Import calendar events' : 'Save attachment'"
-            @click="openAttachment(att)"
+            aria-haspopup="dialog"
+            :title="att.filename || 'Attachment'"
+            @click="chooseAttachment(att, $event)"
           >
             <svg v-if="isCalendarAttachment(att)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M12 14v4M10 16h4"/></svg>
-            <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
             <span class="att-name">{{ att.filename || 'attachment' }}</span>
             <span class="att-size">{{ formatSize(att.size) }}</span>
           </button>
@@ -967,6 +1011,44 @@ async function markSpam() {
       @saved="onContactSaved"
     />
 
+    <ModalShell
+      v-if="selectedAttachment"
+      :open="true"
+      :title="selectedAttachment.filename || 'Attachment'"
+      modal-class="attachment-dialog"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="`Attachment actions: ${selectedAttachment.filename || 'Attachment'}`"
+      :aria-busy="attachmentBusy"
+      @close="!attachmentBusy && closeAttachmentDialog(true)"
+      @keydown="onAttachmentDialogKeydown"
+    >
+      <span class="att-size">{{ formatSize(selectedAttachment.size) }}</span>
+      <p v-if="attachmentError" role="alert">{{ attachmentError }}</p>
+      <template #footer>
+        <div class="attachment-actions">
+          <button ref="attachmentCancel" type="button" class="attachment-chip" :disabled="attachmentBusy" @click="closeAttachmentDialog(true)">
+            Cancel
+          </button>
+          <button
+            v-if="isCalendarAttachment(selectedAttachment)"
+            type="button"
+            class="attachment-chip"
+            :disabled="attachmentBusy"
+            @click="importSelectedAttachment"
+          >
+            Import to Chithi
+          </button>
+          <button type="button" class="attachment-chip" :disabled="attachmentBusy" @click="actOnAttachment('download')">
+            Download
+          </button>
+          <button type="button" class="attachment-chip attachment-open" :disabled="attachmentBusy" @click="actOnAttachment('open')">
+            Open
+          </button>
+        </div>
+      </template>
+    </ModalShell>
+
     <CalendarImportDialog
       v-if="calendarAttachment && accountsStore.activeAccountId && messagesStore.activeMessageId"
       :source-account-id="accountsStore.activeAccountId"
@@ -980,6 +1062,22 @@ async function markSpam() {
 </template>
 
 <style scoped>
+:global(.modal.attachment-dialog) {
+  height: auto;
+  overflow-wrap: anywhere;
+}
+
+.attachment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.attachment-actions button {
+  min-height: 44px;
+}
+
 .message-reader {
   width: 100%;
   min-width: 0;
@@ -1219,6 +1317,16 @@ async function markSpam() {
 .attachment-chip:disabled {
   opacity: 0.5;
   cursor: wait;
+}
+
+.attachment-actions .attachment-open {
+  background: var(--color-accent);
+  color: white;
+  border-color: var(--color-accent);
+}
+
+.attachment-open:hover:not(:disabled) {
+  filter: brightness(1.05);
 }
 
 .att-name {
