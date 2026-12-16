@@ -41,7 +41,11 @@ lettre = { version = "0.11.26", features = ["tokio1-native-tls", "builder"] }
 regex = "1"
 mailparse = "0.16"
 markdown = "1"
-reqwest = { version = "0.12", features = ["json", "stream", "gzip", "deflate", "cookies"] }
+# Android uses vendored OpenSSL and has no JVM setup for rustls-platform-verifier.
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "native-tls-no-alpn", "charset", "http2", "system-proxy",
+    "json", "form", "query", "stream", "gzip", "deflate", "cookies",
+] }
 url = "2"
 idna = "1"
 icalendar = "0.16"
