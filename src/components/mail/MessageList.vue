@@ -10,6 +10,7 @@ import type { SortColumn } from "@/stores/messages";
 import type { MessageSummary } from "@/lib/types";
 import { openComposeWindow } from "@/lib/compose-window";
 import * as api from "@/lib/tauri";
+import ContextMenu from "@/components/common/ContextMenu.vue";
 import MessageListItem from "./MessageListItem.vue";
 import ThreadRow from "./ThreadRow.vue";
 import QuickFilterBar from "./QuickFilterBar.vue";
@@ -690,11 +691,7 @@ function resolveFolderName(path: string): string {
     </div>
 
     <Teleport to="body">
-      <div
-        v-if="contextMenu"
-        class="msg-context-menu"
-        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
-      >
+      <ContextMenu v-if="contextMenu" class="msg-context-menu" :position="contextMenu">
         <template v-if="isSingleSelection()">
           <button class="ctx-item" data-testid="ctx-reply" @click="ctxReply">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></svg>
@@ -720,7 +717,7 @@ function resolveFolderName(path: string): string {
             Move To
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6" /></svg>
           </button>
-          <div v-if="subMenu === 'move'" class="ctx-submenu">
+          <ContextMenu v-if="subMenu === 'move'" class="ctx-submenu">
             <button
               v-for="folder in foldersStore.getFlatFolders()"
               :key="folder.path"
@@ -729,7 +726,7 @@ function resolveFolderName(path: string): string {
               :class="{ disabled: folder.path === foldersStore.activeFolderPath }"
               @click="folder.path !== foldersStore.activeFolderPath && ctxMoveTo(folder.path)"
             >{{ folder.name }}</button>
-          </div>
+          </ContextMenu>
         </div>
 
         <div class="ctx-item-parent" @mouseenter="subMenu = 'copy'" @mouseleave="subMenu = null">
@@ -737,7 +734,7 @@ function resolveFolderName(path: string): string {
             Copy To
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6" /></svg>
           </button>
-          <div v-if="subMenu === 'copy'" class="ctx-submenu">
+          <ContextMenu v-if="subMenu === 'copy'" class="ctx-submenu">
             <button
               v-for="folder in foldersStore.getFlatFolders()"
               :key="folder.path"
@@ -745,7 +742,7 @@ function resolveFolderName(path: string): string {
               :data-testid="`ctx-copy-${folder.name}`"
               @click="ctxCopyTo(folder.path)"
             >{{ folder.name }}</button>
-          </div>
+          </ContextMenu>
         </div>
 
         <div class="ctx-separator"></div>
@@ -772,7 +769,7 @@ function resolveFolderName(path: string): string {
         <div class="ctx-separator"></div>
         <button v-if="!uiStore.threadingEnabled" class="ctx-item" @click="ctxShowAsThread">Show as Thread</button>
         <button v-if="uiStore.threadingEnabled" class="ctx-item" @click="ctxUnthread">Remove from Thread</button>
-      </div>
+      </ContextMenu>
     </Teleport>
   </div>
 </template>
@@ -1010,8 +1007,6 @@ function resolveFolderName(path: string): string {
 
 <style>
 .msg-context-menu {
-  position: fixed;
-  z-index: 9999;
   background: var(--color-bg);
   border: 0.8px solid var(--color-border);
   border-radius: 8px;
@@ -1053,25 +1048,17 @@ function resolveFolderName(path: string): string {
   margin: 4px 0;
 }
 
-.msg-context-menu .ctx-item-parent {
-  position: relative;
-}
-
 .msg-context-menu .ctx-item-parent > .ctx-item {
   justify-content: space-between;
 }
 
 .msg-context-menu .ctx-submenu {
-  position: absolute;
-  left: 100%;
-  top: -4px;
   background: var(--color-bg);
   border: 0.8px solid var(--color-border);
   border-radius: 8px;
   padding: 4px 0;
   min-width: 180px;
-  max-height: 300px;
-  overflow-y: auto;
+  max-height: min(300px, (100vh - 8px) / var(--app-zoom, 1));
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
 }
 

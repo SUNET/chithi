@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, watch, nextTick } from "vue";
+import { ref, onMounted, onBeforeUnmount, watch } from "vue";
+import ContextMenu from "@/components/common/ContextMenu.vue";
 import { useFoldersStore } from "@/stores/folders";
 import { useAccountsStore } from "@/stores/accounts";
 import { useMessagesStore } from "@/stores/messages";
@@ -139,24 +140,9 @@ onMounted(() => {
 
 watch(() => accountsStore.accounts.length, () => foldersStore.fetchAllAccountFolders());
 
-const folderMenuEl = ref<HTMLElement | null>(null);
-const accountMenuEl = ref<HTMLElement | null>(null);
-
-function clampMenuPosition(el: HTMLElement, x: number, y: number) {
-  const rect = el.getBoundingClientRect();
-  const margin = 4;
-  const maxX = window.innerWidth - rect.width - margin;
-  const maxY = window.innerHeight - rect.height - margin;
-  el.style.left = `${Math.max(margin, Math.min(x, maxX))}px`;
-  el.style.top = `${Math.max(margin, Math.min(y, maxY))}px`;
-}
-
 function onFolderContextMenu(event: MouseEvent, folder: Folder, accountId: string) {
   event.preventDefault();
   contextMenu.value = { x: event.clientX, y: event.clientY, folder, accountId };
-  void nextTick(() => {
-    if (folderMenuEl.value) clampMenuPosition(folderMenuEl.value, event.clientX, event.clientY);
-  });
 }
 
 function closeContextMenu() {
@@ -168,9 +154,6 @@ function onAccountContextMenu(event: MouseEvent, accountId: string) {
   event.preventDefault();
   contextMenu.value = null;
   accountMenu.value = { x: event.clientX, y: event.clientY, accountId };
-  void nextTick(() => {
-    if (accountMenuEl.value) clampMenuPosition(accountMenuEl.value, event.clientX, event.clientY);
-  });
 }
 
 function openNewFolderFromAccount() {
@@ -612,13 +595,12 @@ async function doDeleteFolder() {
     </div>
 
     <Teleport to="body">
-      <div v-if="contextMenu" class="folder-menu-overlay" @click="closeContextMenu"></div>
-      <div
+      <div v-if="contextMenu" class="folder-menu-overlay" @click="closeContextMenu" @contextmenu.prevent="closeContextMenu"></div>
+      <ContextMenu
         v-if="contextMenu"
-        ref="folderMenuEl"
         class="folder-context-menu"
         data-testid="folder-context-menu"
-        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+        :position="contextMenu"
       >
         <button class="ctx-item" data-testid="ctx-new-folder" @click="openNewFolderModal">New Folder...</button>
         <div class="ctx-separator"></div>
@@ -629,19 +611,18 @@ async function doDeleteFolder() {
         <button class="ctx-item" data-testid="ctx-sync-folder" @click="syncThisFolder">
           Sync "{{ contextMenu.folder.name }}"
         </button>
-      </div>
+      </ContextMenu>
     </Teleport>
     <Teleport to="body">
-      <div v-if="accountMenu" class="folder-menu-overlay" @click="closeContextMenu"></div>
-      <div
+      <div v-if="accountMenu" class="folder-menu-overlay" @click="closeContextMenu" @contextmenu.prevent="closeContextMenu"></div>
+      <ContextMenu
         v-if="accountMenu"
-        ref="accountMenuEl"
         class="folder-context-menu"
-        :style="{ left: accountMenu.x + 'px', top: accountMenu.y + 'px' }"
+        :position="accountMenu"
       >
         <button class="ctx-item" data-testid="ctx-account-mark-read" @click="markAccountRead">Mark All Read</button>
         <button class="ctx-item" data-testid="ctx-account-new-folder" @click="openNewFolderFromAccount">New Folder...</button>
-      </div>
+      </ContextMenu>
     </Teleport>
 
     <Teleport to="body">
@@ -881,8 +862,6 @@ async function doDeleteFolder() {
 }
 
 .folder-context-menu {
-  position: fixed;
-  z-index: 9999;
   background: var(--color-bg);
   border: 0.8px solid var(--color-border);
   border-radius: 8px;

@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types";
 import InviteCard from "@/components/calendar/InviteCard.vue";
 import CalendarImportDialog from "@/components/calendar/CalendarImportDialog.vue";
+import ContextMenu from "@/components/common/ContextMenu.vue";
 import ModalShell from "@/components/common/ModalShell.vue";
 import ContactFormModal from "@/components/contacts/ContactFormModal.vue";
 import { openComposeWindow } from "@/lib/compose-window";
@@ -998,10 +999,10 @@ async function markSpam() {
 
     <!-- Address right-click context menu -->
     <Teleport to="body">
-      <div
+      <ContextMenu
         v-if="addrMenu"
         class="addr-context-menu"
-        :style="{ left: addrMenu.x + 'px', top: addrMenu.y + 'px' }"
+        :position="addrMenu"
         @click.stop
       >
         <button class="ctx-item" @click="openContactForm">
@@ -1016,8 +1017,8 @@ async function markSpam() {
           </svg>
           Copy Email Address
         </button>
-      </div>
-      <div v-if="addrMenu" class="addr-menu-overlay" @click="closeAddrMenu"></div>
+      </ContextMenu>
+      <div v-if="addrMenu" class="addr-menu-overlay" @click="closeAddrMenu" @contextmenu.prevent="closeAddrMenu"></div>
     </Teleport>
 
     <!-- Shared new/edit contact modal (#166) -->
@@ -1456,8 +1457,6 @@ async function markSpam() {
 }
 
 .addr-context-menu {
-  position: fixed;
-  z-index: 9999;
   background: var(--color-bg);
   border: 0.8px solid var(--color-border);
   border-radius: 8px;

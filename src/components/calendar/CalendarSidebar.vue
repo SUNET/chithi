@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount, onMounted } from "vue";
+import ContextMenu from "@/components/common/ContextMenu.vue";
 import { useCalendarStore } from "@/stores/calendar";
 import { useAccountsStore } from "@/stores/accounts";
 import type { Calendar } from "@/lib/types";
@@ -306,16 +307,12 @@ async function unsubscribeThisCalendar() {
     </div>
 
     <Teleport to="body">
-      <div
-        v-if="contextMenu"
-        class="cal-context-menu"
-        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
-      >
+      <ContextMenu v-if="contextMenu" class="cal-context-menu" :position="contextMenu">
         <button class="ctx-item" @click="syncThisCalendar" data-testid="calendar-sync">Sync this calendar</button>
         <button class="ctx-item" @click="startRename" data-testid="calendar-rename">Rename…</button>
         <button class="ctx-item" @click="startRecolor" data-testid="calendar-recolor">Change color…</button>
         <button class="ctx-item" @click="unsubscribeThisCalendar" data-testid="calendar-unsubscribe">Unsubscribe</button>
-      </div>
+      </ContextMenu>
     </Teleport>
 
     <Teleport to="body">
@@ -521,8 +518,6 @@ async function unsubscribeThisCalendar() {
 
 <style>
 .cal-context-menu {
-  position: fixed;
-  z-index: 9999;
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: 6px;
