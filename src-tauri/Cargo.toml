@@ -11,11 +11,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 dead_code = "deny"
 
 [dependencies]
-tauri = { version = "2", features = ["devtools"] }
-tauri-plugin-notification = "2"
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-os = "2"
+tauri = { version = "2.13.1", features = ["devtools"] }
+tauri-plugin-notification = "2.8.1"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-os = "2.4.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.54.2", features = ["full"] }
@@ -65,7 +65,7 @@ clearurls = "0.0.4"
 # OpenPGP keystore + smartcard + WKD operations. Shares the on-disk
 # keystore at ~/.tumpa/keys.db with tumpa-cli and the tumpa desktop app
 # (honors $TUMPA_DIR / $TUMPA_KEYSTORE).
-libtumpa = { version = "0.4.1", default-features = false, features = ["card", "network"] }
+libtumpa = { version = "0.4.5", default-features = false, features = ["card", "network"] }
 zeroize = { version = "1", features = ["derive"] }
 tempfile = "3.27.0"
 
@@ -73,7 +73,7 @@ tempfile = "3.27.0"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gio = "0.18"
+gio = "0.22"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 open = { version = "5.3.5", features = ["shellexecute-on-windows"] }
@@ -82,7 +82,7 @@ open = { version = "5.3.5", features = ["shellexecute-on-windows"] }
 [target.'cfg(target_os = "android")'.dependencies]
 openssl = { version = "0.10", features = ["vendored"] }
 jni = "0.21"
-tauri-plugin-fs = "2"
+tauri-plugin-fs = "2.8.0"
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
