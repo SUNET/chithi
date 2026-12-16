@@ -29,8 +29,8 @@
     "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-os": "^2.4.0",
-    "pinia": "^3.0.4",
-    "vue-router": "^5.7.1"
+    "pinia": "^4.1.1",
+    "vue-router": "^5.7.2"
   },
   "pnpm": {
     "overrides": {

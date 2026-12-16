@@ -331,7 +331,11 @@ impl CalendarEventSet {
             {
                 Some(verified.plain_text)
             }
-            Some(_) => return Err(semantic_error("plain rendering no longer matches native HTML")),
+            Some(_) => {
+                return Err(semantic_error(
+                    "plain rendering no longer matches native HTML",
+                ))
+            }
             None => None,
         };
         Ok(SemanticContent {

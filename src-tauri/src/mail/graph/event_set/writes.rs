@@ -546,7 +546,9 @@ impl GraphClient {
                 recurrence["range"]["recurrenceTimeZone"] = if desired_component.event.all_day {
                     Value::Null
                 } else {
-                    json!(zone(required_string(&recurrence["range"], "recurrenceTimeZone")?)?.name())
+                    json!(
+                        zone(required_string(&recurrence["range"], "recurrenceTimeZone")?)?.name()
+                    )
                 };
             }
             Ok(recurrence)
@@ -605,7 +607,8 @@ impl GraphClient {
             return Err(invalid("created set has unexpected or missing overrides"));
         }
         if !desired.overrides.is_empty() {
-            self.verify_creation_component(current, desired, None).await?;
+            self.verify_creation_component(current, desired, None)
+                .await?;
         }
         for expected in &desired.overrides {
             let actual = current
@@ -616,8 +619,12 @@ impl GraphClient {
             match (&actual.event, &expected.event) {
                 (None, None) => {}
                 (Some(_), Some(_)) => {
-                    self.verify_creation_component(current, desired, Some(&expected.original_start))
-                        .await?;
+                    self.verify_creation_component(
+                        current,
+                        desired,
+                        Some(&expected.original_start),
+                    )
+                    .await?;
                 }
                 _ => return Err(invalid("created override/exclusion state differs")),
             }
@@ -792,7 +799,8 @@ impl GraphClient {
             .reconcile_creation(calendar, &operation, &intent, &template)
             .await?
         {
-            self.verify_creation_component(&mut existing, desired, None).await?;
+            self.verify_creation_component(&mut existing, desired, None)
+                .await?;
             let mut created = self.apply_overrides(existing, desired, false).await?;
             self.verify_created_overrides(&mut created, desired).await?;
             return Ok(created);
@@ -824,7 +832,8 @@ impl GraphClient {
                 .await?
                 .ok_or(error)?,
         };
-        self.verify_creation_component(&mut current, desired, None).await?;
+        self.verify_creation_component(&mut current, desired, None)
+            .await?;
         let mut created = self.apply_overrides(current, desired, false).await?;
         self.verify_created_overrides(&mut created, desired).await?;
         Ok(created)
