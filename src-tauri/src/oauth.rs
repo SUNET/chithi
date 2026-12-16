@@ -1252,15 +1252,10 @@ pub async fn refresh_token_dynamic_with_client(
 // Keyring storage for OAuth tokens
 // ---------------------------------------------------------------------------
 
+#[cfg(not(target_os = "android"))]
 const KEYRING_SERVICE: &str = "in.kushaldas.chithi.oauth";
 
-// Android note: the `keyring` crate v3 has no Android backend and silently
-// falls back to an in-memory mock that doesn't persist across `Entry::new`
-// calls. Every read returns NoEntry, which breaks the temp→real account-id
-// migration in `commands::accounts::add_account`. Until we wire a real
-// EncryptedSharedPreferences-backed credential store via JNI, fall back to
-// a JSON file under `app_data_dir/oauth_tokens/`. The Android app sandbox
-// scopes that directory to this UID.
+// Android OAuth tokens live in app-private files, independently of account passwords.
 #[cfg(target_os = "android")]
 mod android_store {
     use super::{Error, OAuthTokens, Result};
@@ -1449,23 +1444,22 @@ pub fn store_tokens(account_id: &str, tokens: &OAuthTokens) -> Result<()> {
 fn store_tokens_keyring(account_id: &str, tokens: &OAuthTokens) -> Result<()> {
     let json = serde_json::to_string(tokens)
         .map_err(|e| Error::Other(format!("Token serialize failed: {}", e)))?;
-    let entry = keyring::Entry::new(KEYRING_SERVICE, account_id)
-        .map_err(|e| Error::Keyring(format!("Failed to create keyring entry: {}", e)))?;
-    if let Err(first) = entry.set_password(&json) {
-        // Secret Service backends (gnome-keyring on Linux) can return
-        // "Object does not exist at path …" when their in-memory item
-        // registry is desynced from disk after a daemon crash/restart:
-        // SearchItems resolves a stale path and the SetSecret on it fails.
-        // Drop the stale credential and retry once with a fresh CreateItem.
+    let open = || crate::keyring::entry(KEYRING_SERVICE, account_id);
+    let result = open().and_then(|entry| {
+        entry.set_password(&json).inspect_err(|_| {
+            // Secret Service may resolve a stale item path after a daemon restart.
+            let _ = entry.delete_credential();
+        })
+    });
+    if let Err(first) = result {
         log::warn!(
             "OAuth2: keyring set_password failed for {} ({}); attempting recovery",
             account_id,
             first,
         );
-        let _ = entry.delete_credential();
-        entry.set_password(&json).map_err(|e| {
-            Error::Keyring(format!("Failed to store tokens (after recovery): {}", e))
-        })?;
+        open()
+            .and_then(|entry| entry.set_password(&json))
+            .map_err(|e| Error::Keyring(format!("Failed to store tokens (after recovery): {e}")))?;
     }
     log::info!(
         "OAuth2: tokens stored in keyring for account {}",
@@ -1485,17 +1479,10 @@ fn store_tokens_keyring(account_id: &str, tokens: &OAuthTokens) -> Result<()> {
 ///   "no tokens" and must never be reported as such.
 #[cfg(not(target_os = "android"))]
 fn load_tokens_keyring_once(account_id: &str) -> Result<Option<OAuthTokens>> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, account_id)
-        .map_err(|e| Error::Keyring(format!("Failed to create keyring entry: {}", e)))?;
-    match entry.get_password() {
-        Ok(json) => {
-            let tokens: OAuthTokens = serde_json::from_str(&json)
-                .map_err(|e| Error::Other(format!("Token deserialize failed: {}", e)))?;
-            Ok(Some(tokens))
-        }
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(Error::Keyring(format!("keyring read failed: {}", e))),
-    }
+    crate::keyring::read(KEYRING_SERVICE, account_id)?
+        .map(|json| serde_json::from_str(&json))
+        .transpose()
+        .map_err(|e| Error::Other(format!("Token deserialize failed: {e}")))
 }
 
 pub fn load_tokens(account_id: &str) -> Result<Option<OAuthTokens>> {
@@ -1539,12 +1526,7 @@ pub fn delete_tokens(account_id: &str) -> Result<()> {
     }
     #[cfg(not(target_os = "android"))]
     {
-        let entry = keyring::Entry::new(KEYRING_SERVICE, account_id)
-            .map_err(|e| Error::Keyring(format!("Failed to create keyring entry: {}", e)))?;
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(Error::Keyring(format!("Failed to delete tokens: {}", e))),
-        };
+        crate::keyring::delete(KEYRING_SERVICE, account_id)?;
     }
     // A successful explicit deletion, including an already-absent credential,
     // completes re-authentication cleanup. Failed deletion leaves the latch in

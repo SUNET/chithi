@@ -50,7 +50,7 @@ url = "2"
 idna = "1"
 icalendar = "0.16"
 uppsala = "0.3"
-keyring = { version = "3", features = ["sync-secret-service", "apple-native", "windows-native"] }
+keyring-core = "1.1"
 mime_guess = "2"
 urlencoding = "2"
 utf7-imap = "0.3"
@@ -80,11 +80,24 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 gio = "0.22"
 
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["protected"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { version = "1.1", default-features = false }
+
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 open = { version = "5.3.5", features = ["shellexecute-on-windows"] }
 
 # Mobile (Android) — compile OpenSSL from source since the NDK doesn't ship one.
 [target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"
 openssl = { version = "0.10", features = ["vendored"] }
 jni = "0.21"
 tauri-plugin-fs = "2.8.0"
