@@ -43,7 +43,7 @@ endpoint.
 ## Prerequisites
 
 - [Rust](https://rustup.rs/) (stable toolchain)
-- [Node.js](https://nodejs.org/) (v20.19.x or v22.12+)
+- [Node.js](https://nodejs.org/) (22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer)
 - [pnpm](https://pnpm.io/) (v10; the repository pins the exact version)
 
 ## System Dependencies

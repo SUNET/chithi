@@ -24,7 +24,7 @@ important accounts into Chithi.
 You need:
 
 - Rust's stable toolchain
-- Node.js 20.19.x, or 22.12 or newer
+- Node.js 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer
 - pnpm 10 (the repository pins the exact version)
 - Tauri's platform development dependencies
 - PC/SC development libraries, because OpenPGP smartcard support is

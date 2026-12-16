@@ -66,7 +66,7 @@ The reviewer needs:
      mail additionally requires an app password; Calendar uses OAuth.
 3. A development machine with these tools installed:
    - Rust stable toolchain (via [rustup](https://rustup.rs/)).
-   - Node.js 20.19.x, or 22.12 or newer.
+   - Node.js 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer.
    - pnpm v10 (the repository pins the exact version).
    - Git.
    - Platform-specific system packages listed in the
