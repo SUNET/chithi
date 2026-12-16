@@ -1,27 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { useRoute } from "vue-router";
 import Sidebar from "@/components/common/Sidebar.vue";
 import MenuBar from "@/components/common/MenuBar.vue";
 import StatusBar from "@/components/common/StatusBar.vue";
 import OperationsPanel from "@/components/common/OperationsPanel.vue";
-import LinkPopup from "@/components/common/LinkPopup.vue";
-
-const route = useRoute();
-
-// Compose and reader windows are standalone — hide the main app chrome
-const isStandaloneWindow = computed(
-  () => route.name === "compose" || route.name === "reader",
-);
 </script>
 
 <template>
-  <div v-if="isStandaloneWindow" class="standalone-shell">
-    <router-view />
-    <LinkPopup />
-  </div>
-
-  <div v-else class="app-shell">
+  <div class="app-shell">
     <Sidebar class="app-sidebar" />
     <div class="app-workspace">
       <div class="app-main">
@@ -42,7 +27,6 @@ const isStandaloneWindow = computed(
       </div>
     </div>
     <StatusBar />
-    <LinkPopup />
   </div>
 </template>
 
@@ -63,6 +47,7 @@ const isStandaloneWindow = computed(
 
 .app-workspace {
   overflow: auto;
+  scrollbar-color: var(--color-text-muted) var(--color-bg-tertiary);
 }
 
 .app-main {
@@ -78,15 +63,5 @@ const isStandaloneWindow = computed(
 .app-content {
   flex: 1;
   overflow: hidden;
-}
-
-.standalone-shell {
-  height: 100%;
-  overflow: auto;
-}
-
-.app-workspace,
-.standalone-shell {
-  scrollbar-color: var(--color-text-muted) var(--color-bg-tertiary);
 }
 </style>

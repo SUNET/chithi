@@ -42,13 +42,16 @@ pub struct AttachmentHandle {
 /// dedup-by-token check catches it.
 #[tauri::command]
 pub async fn pick_attachments(
-    app: tauri::AppHandle,
+    window: tauri::Window,
     state: State<'_, AppState>,
 ) -> Result<Vec<AttachmentHandle>> {
     // Non-blocking dialog + oneshot: see save_attachment for why we avoid
     // blocking_pick_files (GTK main-thread starvation on Linux).
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_files(move |paths| {
+    let picker = window.dialog().file();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let picker = picker.set_parent(&window);
+    picker.pick_files(move |paths| {
         let _ = tx.send(paths);
     });
 

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watchEffect } from "vue";
+import { computed, onMounted, onUnmounted, watchEffect } from "vue";
+import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
 import DesktopShell from "@/components/shell/DesktopShell.vue";
 import MobileShell from "@/components/shell/MobileShell.vue";
+import LinkPopup from "@/components/common/LinkPopup.vue";
 import ToastContainer from "@/components/common/ToastContainer.vue";
 import PassphraseDialog from "@/components/pgp/PassphraseDialog.vue";
 import PinDialog from "@/components/pgp/PinDialog.vue";
@@ -16,16 +18,22 @@ const uiStore = useUiStore();
 const platformStore = usePlatformStore();
 const pgpPrompts = usePgpPromptsStore();
 
-const { isMobile } = storeToRefs(platformStore);
 const { currentPrompt } = storeToRefs(pgpPrompts);
+const route = useRoute();
+
+const layout = computed(() => {
+  // Tiling a file picker can resize its parent. Keep the live editor mounted.
+  if (route.name === "compose" || route.name === "reader") return "standalone";
+  return platformStore.isMobile ? "mobile" : "desktop";
+});
 
 watchEffect(() => {
-  const zoom = isMobile.value ? 1 : uiStore.zoomPercent / 100;
+  const zoom = layout.value === "mobile" ? 1 : uiStore.zoomPercent / 100;
   document.documentElement.style.setProperty("--app-zoom", String(zoom));
 });
 
 function handleZoomShortcut(event: KeyboardEvent) {
-  if (isMobile.value || !(event.ctrlKey || event.metaKey)) return;
+  if (layout.value === "mobile" || !(event.ctrlKey || event.metaKey)) return;
 
   let nextZoomPercent: number;
   switch (event.key) {
@@ -66,10 +74,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div :data-layout="isMobile ? 'mobile' : 'desktop'" class="chrome-root">
-    <DesktopShell v-if="!isMobile" />
+  <div v-if="route.matched.length" :data-layout="layout" class="chrome-root">
+    <router-view v-if="layout === 'standalone'" />
+    <DesktopShell v-else-if="layout === 'desktop'" />
     <MobileShell v-else />
   </div>
+  <LinkPopup />
   <ToastContainer />
   <PassphraseDialog
     v-if="currentPrompt?.kind === 'passphrase'"
@@ -87,5 +97,10 @@ onUnmounted(() => {
   height: calc(100vh / var(--app-zoom, 1));
   width: calc(100vw / var(--app-zoom, 1));
   overflow: hidden;
+}
+
+.chrome-root[data-layout="standalone"] {
+  overflow: auto;
+  scrollbar-color: var(--color-text-muted) var(--color-bg-tertiary);
 }
 </style>
