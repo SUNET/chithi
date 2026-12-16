@@ -5,7 +5,7 @@ import { readFileSync } from "fs";
 
 const host = process.env.TAURI_DEV_HOST;
 const pkg = JSON.parse(
-  readFileSync(resolve(__dirname, "package.json"), "utf-8"),
+  readFileSync(resolve(import.meta.dirname, "package.json"), "utf-8"),
 ) as { version: string };
 
 export default defineConfig(async () => ({
@@ -15,7 +15,7 @@ export default defineConfig(async () => ({
   },
   resolve: {
     alias: {
-      "@": resolve(__dirname, "./src"),
+      "@": resolve(import.meta.dirname, "./src"),
     },
   },
   test: {
