@@ -81,8 +81,6 @@ const isStandaloneWindow = computed(
 }
 
 .standalone-shell {
-  display: grid;
-  grid-template-columns: minmax(100vw, 1fr);
   height: 100%;
   overflow: auto;
 }

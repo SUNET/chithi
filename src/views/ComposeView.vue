@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types";
 import * as api from "@/lib/tauri";
 import { acctColor } from "@/lib/account-colors";
+import { showToast } from "@/lib/toast";
 import {
   formatRecipient,
   getLastRecipientTerm,
@@ -142,30 +143,6 @@ onMounted(async () => {
   }
 });
 
-// WebKitGTK on Linux doesn't forward standard editing shortcuts (Ctrl+Z,
-// Ctrl+Shift+Z, Ctrl+A, Ctrl+X/C/V) to secondary WebviewWindows.
-// Intercept them and delegate to document.execCommand. Note `e.key` is
-// uppercase whenever Shift is held, so we normalise before matching.
-function onEditShortcut(e: KeyboardEvent) {
-  if (!(e.ctrlKey || e.metaKey)) return;
-  const tag = (e.target as HTMLElement)?.tagName;
-  if (tag !== "INPUT" && tag !== "TEXTAREA") return;
-
-  const key = e.key.toLowerCase();
-  let cmd: string | null = null;
-  if (key === "z" && e.shiftKey) cmd = "redo";
-  else if (key === "z") cmd = "undo";
-  else if (key === "a") cmd = "selectAll";
-  else if (key === "x") cmd = "cut";
-  else if (key === "c") cmd = "copy";
-  else if (key === "v") cmd = "paste";
-  if (cmd) {
-    document.execCommand(cmd);
-  }
-}
-window.addEventListener("keydown", onEditShortcut);
-onUnmounted(() => window.removeEventListener("keydown", onEditShortcut));
-
 const e2eBridge: ComposeE2EBridge = {
   closeWindow: async () => {
     await currentWindow.close();
@@ -199,6 +176,7 @@ const savingDraft = ref(false);
 const draftPlaintextNotice = ref(false);
 const error = ref<string | null>(null);
 const recipientErrorField = ref<RecipientField | null>(null);
+const bodyInput = ref<HTMLTextAreaElement | null>(null);
 const toInput = ref<HTMLInputElement | null>(null);
 const ccInput = ref<HTMLInputElement | null>(null);
 const bccInput = ref<HTMLInputElement | null>(null);
@@ -206,6 +184,7 @@ const recipientInputs = { to: toInput, cc: ccInput, bcc: bccInput };
 const showCc = ref(!!cc.value);
 const showBcc = ref(!!bcc.value);
 const attachments = ref<ComposeAttachment[]>([]);
+const attachmentList = ref<HTMLElement | null>(null);
 const sentSuccessfully = ref(false);
 let composeDisposed = false;
 
@@ -717,20 +696,24 @@ async function saveDraft(): Promise<boolean> {
 }
 
 async function addAttachment() {
-  // The backend dedups by canonical path, so picking the same file twice
-  // returns the same token both times. Our dedup-by-token check here
-  // then keeps the compose list from showing a duplicate chip. We must
-  // NOT release the token in that case (it's the same registry entry
-  // we're keeping).
-  const picked = await api.pickAttachments();
+  let picked: ComposeAttachment[];
+  try {
+    picked = await api.pickAttachments();
+  } catch (e) {
+    showToast(`Could not attach file: ${e}`, "error");
+    return;
+  }
+  if (!picked.length) return;
+
+  // The backend reuses the same token when a file is picked again.
   for (const handle of picked) {
     if (!attachments.value.some(a => a.token === handle.token)) {
-      attachments.value.push({
-        token: handle.token,
-        name: handle.name,
-      });
+      attachments.value.push(handle);
     }
   }
+  await nextTick();
+  bodyInput.value?.scrollIntoView({ block: "nearest" });
+  attachmentList.value?.lastElementChild?.scrollIntoView({ block: "nearest" });
 }
 
 function removeAttachment(index: number) {
@@ -922,7 +905,7 @@ async function send() {
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
         </svg>
-        Sign
+        <span class="tool-label">Sign</span>
       </button>
       <button
         class="toolbar-btn"
@@ -934,7 +917,7 @@ async function send() {
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
         </svg>
-        Encrypt
+        <span class="tool-label">Encrypt</span>
         <span
           v-if="pgpEncrypt && missingRecipientCount > 0"
           class="pgp-missing-badge"
@@ -952,26 +935,26 @@ async function send() {
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 15V9l3 3 3-3v6" /><path d="M17 9v6M14.5 12.5 17 15l2.5-2.5" />
         </svg>
-        Markdown
+        <span class="tool-label">Markdown</span>
       </button>
-      <button class="toolbar-btn">
+      <button class="toolbar-btn" title="Spelling">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
         </svg>
-        Spelling
+        <span class="tool-label">Spelling</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
       </button>
-      <button class="toolbar-btn" :disabled="savingDraft" data-testid="compose-save-draft" @click="saveDraft">
+      <button class="toolbar-btn" title="Save Draft" :disabled="savingDraft" data-testid="compose-save-draft" @click="saveDraft">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" />
         </svg>
-        {{ savingDraft ? "Saving..." : "Save" }}
+        <span class="tool-label">{{ savingDraft ? "Saving..." : "Save" }}</span>
       </button>
-      <button class="toolbar-btn">
+      <button class="toolbar-btn" title="Contacts">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
         </svg>
-        Contacts
+        <span class="tool-label">Contacts</span>
       </button>
       <div class="toolbar-spacer"></div>
       <button class="toolbar-btn" data-testid="compose-attach" @click="addAttachment">
@@ -1151,6 +1134,7 @@ async function send() {
       <div class="compose-divider"></div>
 
       <textarea
+        ref="bodyInput"
         v-model="bodyText"
         class="compose-textarea"
         data-testid="compose-body"
@@ -1164,27 +1148,26 @@ async function send() {
       >
         Markdown mode — sent as plain text and rendered HTML.
       </div>
+    </div>
 
-      <!-- Attachment list -->
-      <div v-if="attachments.length > 0" class="attachment-bar">
-        <div class="attachment-header">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    <div v-if="attachments.length > 0" class="attachment-bar">
+      <div class="attachment-header">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+        </svg>
+        <span>{{ attachments.length }} attachment{{ attachments.length !== 1 ? 's' : '' }}</span>
+      </div>
+      <div ref="attachmentList" class="attachment-list">
+        <div v-for="(att, idx) in attachments" :key="att.token" class="attachment-chip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
           </svg>
-          <span>{{ attachments.length }} attachment{{ attachments.length !== 1 ? 's' : '' }}</span>
-        </div>
-        <div class="attachment-list">
-          <div v-for="(att, idx) in attachments" :key="att.token" class="attachment-chip">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
+          <span class="attachment-name" :title="att.name">{{ att.name }}</span>
+          <button class="attachment-remove" :aria-label="`Remove ${att.name}`" title="Remove" @click="removeAttachment(idx)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
             </svg>
-            <span class="attachment-name">{{ att.name }}</span>
-            <button class="attachment-remove" title="Remove" @click="removeAttachment(idx)">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
+          </button>
         </div>
       </div>
     </div>
@@ -1194,9 +1177,11 @@ async function send() {
 
 <style scoped>
 .compose-view {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
+  min-width: 320px;
   background: var(--color-bg);
 }
 
@@ -1206,6 +1191,7 @@ async function send() {
   align-items: center;
   gap: 4px;
   height: 48px;
+  overflow-x: auto;
   padding: 0 12px;
   background: var(--color-bg-secondary);
   border-bottom: 0.8px solid var(--color-border);
@@ -1229,6 +1215,20 @@ async function send() {
 
 .toolbar-btn:hover:not(:disabled) {
   background: var(--color-border);
+}
+
+@container (max-width: 860px) {
+  .toolbar-btn {
+    padding-inline: 6px;
+  }
+
+  .tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .toolbar-btn.disabled,
@@ -1276,6 +1276,7 @@ async function send() {
 
 .compose-error {
   padding: 8px 16px;
+  overflow-wrap: anywhere;
   background: rgba(251, 44, 54, 0.06);
   color: var(--color-danger-text);
   font-size: 12px;
@@ -1320,7 +1321,8 @@ async function send() {
   flex: 1;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  min-height: 120px;
+  overflow: auto;
 }
 
 .compose-fields {
@@ -1356,6 +1358,7 @@ async function send() {
 
 .field-input {
   flex: 1;
+  min-width: 0;
   height: 32px;
   padding: 0 8px;
   border: 0.8px solid var(--color-border);
@@ -1372,6 +1375,7 @@ async function send() {
 
 .field-select {
   width: 306px;
+  min-width: 0;
   --input-height: 32px;
   --input-padding: 0 8px;
   --input-border: 0.8px solid var(--color-border);
@@ -1381,6 +1385,7 @@ async function send() {
 
 .field-input-group {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1393,6 +1398,7 @@ async function send() {
 .addr-input-wrap {
   position: relative;
   flex: 1;
+  min-width: 0;
 }
 
 .addr-input-wrap .field-input {
@@ -1481,7 +1487,7 @@ async function send() {
 }
 
 .compose-textarea {
-  flex: 1;
+  flex: 1 0 120px;
   margin: 13px 16px 16px;
   padding: 12px;
   /* Always-visible amber focus ring per PATCHES §11 */
@@ -1508,8 +1514,11 @@ async function send() {
 
 /* Attachment bar */
 .attachment-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   border-top: 0.8px solid var(--color-border);
-  padding: 12px 16px;
+  padding: 8px 16px;
   flex-shrink: 0;
 }
 
@@ -1520,13 +1529,16 @@ async function send() {
   font-size: 12px;
   font-weight: 500;
   color: var(--color-text-muted);
-  margin-bottom: 8px;
+  flex-shrink: 0;
 }
 
 .attachment-list {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+  max-height: 72px;
+  overflow-y: auto;
 }
 
 .attachment-chip {
@@ -1540,7 +1552,7 @@ async function send() {
   border-radius: 6px;
   font-size: 13px;
   color: var(--color-text);
-  max-width: 250px;
+  max-width: min(250px, 100%);
 }
 
 .attachment-name {

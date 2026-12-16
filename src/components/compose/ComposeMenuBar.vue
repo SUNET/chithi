@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from "vue";
 import {
   dispatch,
   formatShortcut,
+  matchesShortcut,
   type ShortcutBinding,
   type ShortcutDef,
 } from "@/lib/shortcuts";
@@ -48,24 +49,27 @@ function runAction(action: keyof typeof actions) {
   actions[action]();
 }
 
-// Keep Edit shortcuts browser-managed while focus is inside a text field.
-function execEdit(cmd: "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll") {
+function execEdit(cmd: keyof typeof editShortcuts) {
   closeMenus();
   document.execCommand(cmd);
 }
 
+const editShortcuts = {
+  undo: { key: "z", ctrl: true },
+  redo: { key: "z", ctrl: true, shift: true },
+  cut: { key: "x", ctrl: true },
+  copy: { key: "c", ctrl: true },
+  paste: { key: "v", ctrl: true },
+  selectAll: { key: "a", ctrl: true },
+} satisfies Record<string, ShortcutDef>;
+
 const shortcuts = {
-  saveDraft: { key: "s", ctrl: true } satisfies ShortcutDef,
-  send: { key: "Enter", ctrl: true } satisfies ShortcutDef,
-  closeWindow: { key: "Escape" } satisfies ShortcutDef,
-  attach: { key: "a", ctrl: true, shift: true } satisfies ShortcutDef,
-  undo: { key: "z", ctrl: true } satisfies ShortcutDef,
-  redo: { key: "z", ctrl: true, shift: true } satisfies ShortcutDef,
-  cut: { key: "x", ctrl: true } satisfies ShortcutDef,
-  copy: { key: "c", ctrl: true } satisfies ShortcutDef,
-  paste: { key: "v", ctrl: true } satisfies ShortcutDef,
-  selectAll: { key: "a", ctrl: true } satisfies ShortcutDef,
-} as const;
+  ...editShortcuts,
+  saveDraft: { key: "s", ctrl: true },
+  send: { key: "Enter", ctrl: true },
+  closeWindow: { key: "Escape" },
+  attach: { key: "a", ctrl: true, shift: true },
+} satisfies Record<string, ShortcutDef>;
 
 const bindings: readonly ShortcutBinding[] = [
   { ...shortcuts.saveDraft, handler: () => runAction("saveDraft") },
@@ -75,8 +79,17 @@ const bindings: readonly ShortcutBinding[] = [
 ];
 
 function onKeyDown(event: KeyboardEvent) {
-  // Compose actions remain active in text fields; Edit shortcuts are not bound.
-  dispatch(event, bindings);
+  if (dispatch(event, bindings)) return;
+
+  // WebKitGTK may not forward native editing shortcuts to secondary windows.
+  if (event.defaultPrevented || !(event.ctrlKey || event.metaKey)) return;
+  if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) return;
+  for (const [command, shortcut] of Object.entries(editShortcuts)) {
+    if (matchesShortcut(event, shortcut)) {
+      if (document.execCommand(command)) event.preventDefault();
+      return;
+    }
+  }
 }
 
 onMounted(() => window.addEventListener("keydown", onKeyDown));
