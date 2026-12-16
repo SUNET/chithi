@@ -48,6 +48,14 @@ ignore = [
     # Upstream: https://github.com/RustCrypto/crypto-bigint/pull/1365
     "RUSTSEC-2026-0387",
 
+    # --- OpenPGP AVX-512 scalar multiplication (#382).
+    # libtumpa -> pgp / wecanencrypt -> curve25519-dalek 4.1.3, directly
+    # or via ed25519-dalek / x25519-dalek. In 4.1.3 the affected backend
+    # requires nightly; stable builds use AVX2 or serial. Recheck before
+    # changing toolchain channel or Dalek version. Remove when all paths
+    # use >=5.1.0 or no longer include the crate.
+    "RUSTSEC-2026-0620",
+
     # --- D-Bus crates merged into zbus 6 (#335, #336, #337).
     # tauri-plugin-opener -> zbus 5, and tauri-plugin-notification ->
     # notify-rust -> zbus 5 -> these crates. No reported exploit.
