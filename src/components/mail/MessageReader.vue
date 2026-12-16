@@ -534,7 +534,7 @@ async function loadRemoteImages() {
   }
 }
 
-// --- Address right-click → Add/Edit Contact ---
+// --- Address context menu ---
 
 const addrMenu = ref<{ x: number; y: number; email: string; name: string } | null>(null);
 const addrMenuContact = ref<Contact | null>(null);
@@ -546,6 +546,16 @@ const contactForm = ref<InstanceType<typeof ContactFormModal> | null>(null);
 
 function closeAddrMenu() {
   addrMenu.value = null;
+}
+
+async function copyEmailAddress(email: string) {
+  closeAddrMenu();
+  try {
+    await navigator.clipboard.writeText(email);
+    showToast("Email address copied to clipboard");
+  } catch (error) {
+    showToast("Copy failed: " + String(error));
+  }
 }
 
 async function onAddrRightClick(event: MouseEvent, email: string, name: string | null) {
@@ -999,6 +1009,12 @@ async function markSpam() {
             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
           </svg>
           {{ addrMenuContact ? 'Edit Contact' : 'Add to Contacts' }}
+        </button>
+        <button v-if="addrMenu.email" class="ctx-item" @click="copyEmailAddress(addrMenu.email)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+          Copy Email Address
         </button>
       </div>
       <div v-if="addrMenu" class="addr-menu-overlay" @click="closeAddrMenu"></div>
