@@ -38,6 +38,10 @@ export const useUiStore = defineStore("ui", () => {
   );
   const folderPaneWidth = ref(200);
   const messageListWidth = ref(400);
+  const storedReaderPercent = Number(localStorage.getItem("chithi-bottom-reader-percent"));
+  const bottomReaderPercent = ref(
+    storedReaderPercent > 0 && storedReaderPercent < 100 ? storedReaderPercent : 50,
+  );
   const readerVisible = ref(true);
   const messageViewMode = ref<MessageViewMode>(
     storedOption("chithi-message-view-mode", MESSAGE_VIEW_MODES, "right"),
@@ -112,6 +116,11 @@ export const useUiStore = defineStore("ui", () => {
 
   function hideReader() {
     readerVisible.value = false;
+  }
+
+  function setBottomReaderPercent(percent: number) {
+    bottomReaderPercent.value = percent;
+    localStorage.setItem("chithi-bottom-reader-percent", String(percent));
   }
 
   function setMessageViewMode(mode: MessageViewMode) {
@@ -271,6 +280,8 @@ export const useUiStore = defineStore("ui", () => {
     threadingEnabled,
     folderPaneWidth,
     messageListWidth,
+    bottomReaderPercent,
+    setBottomReaderPercent,
     readerVisible,
     messageViewMode,
     contactViewMode,

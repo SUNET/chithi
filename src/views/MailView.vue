@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { listen } from "@tauri-apps/api/event";
@@ -158,6 +158,67 @@ function stopResize() {
   document.removeEventListener("mouseup", stopResize);
   document.body.style.cursor = "";
   document.body.style.userSelect = "";
+}
+
+const bottomDivider = ref<HTMLElement | null>(null);
+const bottomPanesHeight = ref(0);
+const dragPercent = ref<number | null>(null);
+let grabOffset = 0;
+
+watch(bottomDivider, (divider, _, onCleanup) => {
+  if (!divider) return;
+  const stack = divider.parentElement!;
+  const observer = new ResizeObserver(() => {
+    bottomPanesHeight.value = stack.clientHeight - divider.offsetHeight;
+  });
+  observer.observe(stack);
+  onCleanup(() => {
+    observer.disconnect();
+    dragPercent.value = null;
+  });
+});
+
+// Cap each minimum at a third of the space so short windows still allow resizing.
+function minimumPanePercent(pixels: number) {
+  const height = bottomPanesHeight.value;
+  return height > 0 ? 100 * Math.min(pixels / height, 1 / 3) : 0;
+}
+
+const minReaderPercent = computed(() => minimumPanePercent(200));
+const maxReaderPercent = computed(() => 100 - minimumPanePercent(150));
+
+function clampReaderPercent(percent: number) {
+  return Math.max(minReaderPercent.value, Math.min(maxReaderPercent.value, percent));
+}
+
+const readerPercent = computed(() =>
+  clampReaderPercent(dragPercent.value ?? uiStore.bottomReaderPercent),
+);
+
+function startBottomResize(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0) return;
+  const divider = bottomDivider.value!;
+  grabOffset = divider.getBoundingClientRect().bottom - event.clientY;
+  divider.setPointerCapture(event.pointerId);
+}
+
+function resizeBottom(event: PointerEvent) {
+  const divider = bottomDivider.value!;
+  if (!event.isPrimary || !divider.hasPointerCapture(event.pointerId)) return;
+  const stack = divider.parentElement!.getBoundingClientRect();
+  const height = stack.height - divider.getBoundingClientRect().height;
+  if (height > 0) {
+    dragPercent.value = 100 * (stack.bottom - event.clientY - grabOffset) / height;
+  }
+}
+
+function finishBottomResize() {
+  if (dragPercent.value !== null) uiStore.setBottomReaderPercent(readerPercent.value);
+  dragPercent.value = null;
+}
+
+function adjustBottomReader(delta: number) {
+  uiStore.setBottomReaderPercent(clampReaderPercent(readerPercent.value + delta));
 }
 
 // Double-click behavior depends on view mode:
@@ -439,12 +500,42 @@ onUnmounted(() => {
       <!-- Bottom mode: message list on top, single-message reader below -->
       <template v-else-if="!isOutboxFolder && uiStore.messageViewMode === 'bottom'">
         <div class="stacked-content" data-testid="bottom-mode-content">
-          <div class="message-list-pane expanded">
+          <div
+            class="message-list-pane expanded"
+            :style="{ flexGrow: showBottomReader ? 100 - readerPercent : 1 }"
+          >
             <MessageList @open-message="onOpenMessage" />
           </div>
-          <div v-if="showBottomReader" class="bottom-reader-pane" data-testid="bottom-reader-pane">
-            <MessageReader @close="uiStore.hideReader()" />
-          </div>
+          <template v-if="showBottomReader">
+            <div
+              ref="bottomDivider"
+              class="bottom-divider"
+              role="separator"
+              tabindex="0"
+              aria-label="Message pane"
+              aria-orientation="horizontal"
+              aria-controls="bottom-reader"
+              :aria-valuemin="Math.round(minReaderPercent)"
+              :aria-valuemax="Math.round(maxReaderPercent)"
+              :aria-valuenow="Math.round(readerPercent)"
+              title="Drag to resize the message pane. Double-click to reset."
+              @pointerdown="startBottomResize"
+              @pointermove="resizeBottom"
+              @pointerup="finishBottomResize"
+              @lostpointercapture="dragPercent = null"
+              @keydown.up.prevent.stop="adjustBottomReader(5)"
+              @keydown.down.prevent.stop="adjustBottomReader(-5)"
+              @dblclick="uiStore.setBottomReaderPercent(50)"
+            ></div>
+            <div
+              id="bottom-reader"
+              class="bottom-reader-pane"
+              data-testid="bottom-reader-pane"
+              :style="{ flexGrow: readerPercent }"
+            >
+              <MessageReader @close="uiStore.hideReader()" />
+            </div>
+          </template>
         </div>
       </template>
 
@@ -595,7 +686,7 @@ onUnmounted(() => {
   flex: 1;
   width: 100% !important;
   min-width: 0;
-  min-height: 150px;
+  min-height: 0;
   box-sizing: border-box;
 }
 
@@ -711,14 +802,38 @@ onUnmounted(() => {
   color: var(--color-text);
 }
 
+.bottom-divider {
+  flex: 0 0 8px;
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  color: var(--color-text-muted);
+  background: var(--color-bg-secondary);
+  border-block: 1px solid var(--color-border);
+}
+
+.bottom-divider::after {
+  content: "";
+  width: 32px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.bottom-divider:is(:hover, :active, :focus-visible) {
+  color: var(--color-accent);
+  border-color: currentColor;
+}
+
 .bottom-reader-pane {
   flex: 1;
   width: 100%;
   min-width: 0;
-  min-height: 200px;
+  min-height: 0;
   box-sizing: border-box;
   overflow: auto;
-  border-top: 1px solid var(--color-border);
 }
 
 /* === Mobile layout === */
