@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use libtumpa::{
     card, card::link as card_link, key, network, KeySummary, SubkeySummary, UserIdSummary,
 };
@@ -58,10 +58,10 @@ pub struct PgpKeySummary {
     pub primary_uid: Option<String>,
     pub user_ids: Vec<PgpUserId>,
     pub subkeys: Vec<PgpSubkey>,
-    pub creation_time: Option<DateTime<Utc>>,
-    pub expiration_time: Option<DateTime<Utc>>,
+    pub creation_time: Option<Timestamp>,
+    pub expiration_time: Option<Timestamp>,
     pub is_revoked: bool,
-    pub revocation_time: Option<DateTime<Utc>>,
+    pub revocation_time: Option<Timestamp>,
     /// Card idents this key is linked to (one entry per slot — same ident
     /// can repeat if multiple slots on the same card hold this key).
     pub card_idents: Vec<String>,

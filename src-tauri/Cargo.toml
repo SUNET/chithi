@@ -24,7 +24,7 @@ imap = "2"
 imap-proto = "0.10"
 native-tls = "0.2"
 mail-parser = "0.9"
-rusqlite = { version = "0.39", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 chrono = { version = "0.4.46", features = ["serde"] }
 chrono-tz = "0.10"
 rrule = { version = "0.14", default-features = false }
@@ -65,7 +65,8 @@ clearurls = "0.0.4"
 # OpenPGP keystore + smartcard + WKD operations. Shares the on-disk
 # keystore at ~/.tumpa/keys.db with tumpa-cli and the tumpa desktop app
 # (honors $TUMPA_DIR / $TUMPA_KEYSTORE).
-libtumpa = { version = "0.4.5", default-features = false, features = ["card", "network"] }
+libtumpa = { version = "0.5.0", default-features = false, features = ["card", "network"] }
+jiff = { version = "1.1.1", default-features = false, features = ["serde"] }
 zeroize = { version = "1", features = ["derive"] }
 tempfile = "3.27.0"
 
